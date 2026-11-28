@@ -177,6 +177,16 @@ more slowly. The Slurm drivers in [scripts/amarel/v3](scripts/amarel/v3) cover P
 ## Status and next steps
 
 Phases 0–4 of the plan are complete: data, evaluation harness, pilot, training, and integration plus evaluation.
+
+**Known issues found after Phase 4** ([diagnosis](docs/v3/results/diagnosis-2026-11-28.md)). Play-testing found
+problems that the metrics above do not measure. A fix is in progress.
+- **Slider flood.** About 95% of v3's objects are sliders, against 50% in human maps, and 28% of them are shorter
+  than one circle radius. The cause is an inference bug in R's sampler: it reveals duration and SV tokens before
+  an onset's kind, and the model reads those tokens as a slider.
+- **Spacing outliers.** The skewed oracle-grid spacing interval comes from a few near-duplicate onsets 1–8 ms
+  apart.
+- **On-screen overlap.** Overlap with objects still on screen is above the human rate (9.4% vs 2.8%).
+
 Open items:
 
 - density calibration for R;
