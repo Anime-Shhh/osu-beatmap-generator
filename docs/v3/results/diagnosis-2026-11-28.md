@@ -53,9 +53,35 @@ The oracle-grid spacing W1 was worse than v3 full's (0.24 vs 0.10) with a skewed
 
 **Pooled vs per-chart.** Per chart, the two are the same: median W1 0.069 vs 0.063. The pooled number is driven by a handful of charts that contain two onsets 1–8 ms apart. Spacing is distance ÷ time gap, so a single 1 ms gap contributes about 44 px/ms.
 
-**Where the duplicates come from.** A red line that starts a few milliseconds into a beat leaves a fragment beat whose slot 0 is always valid. The legalizer enforces a minimum gap only after slider and spinner holds, not between onsets.
+**Where the duplicates come from.** When a red line cuts a beat short, the partial beat keeps every slot that starts before the cut. A red line placed 0.501 beats in, for example, leaves the half-beat slot valid 1 ms before the new line's first beat. The legalizer enforced a minimum gap only after slider and spinner holds, not between onsets. It now drops the second of two onsets closer than max(30 ms, 1/16 beat), keeping the new line's first beat.
 
-## Next steps
+## Results after the fix (2026-11-29)
+
+Same checkpoints, val300 regenerated with the corrected sampler and the onset-gap rule.
+
+| | human | v3 full before | v3 full after | osu-dreamer v8 |
+|---|---|---|---|---|
+| F1@25 ms | — | 0.632 | **0.680** | 0.615 |
+| F1@10 ms | — | 0.571 | **0.619** | 0.484 |
+| ≤¼-beat pair recall | 0.516 (human vs human) | 0.506 | **0.572** | 0.340 |
+| star MAE | — | 0.127 | **0.063** | 0.300 |
+| objects / human chart | 1.09 (human vs human) | 1.47 | **1.11** | 1.14 |
+| slider share | 0.43 | 0.93 | **0.35** | 0.41 |
+| sliders shorter than one radius | 2.7% | 29% | **5.9%** | 19% |
+| maps with a gap under 30 ms | 0% | 4% | **0%** | 0% |
+| visible overlap (median) | 2.8% | 9.4% | 9.5% | 13% |
+| median jump (circle radii) | 3.61 | 3.12 | 3.23 | 2.75 |
+
+**What's left.** The slider flood, the over-density and the duplicate onsets are gone. On-screen overlap and
+compressed jumps are not: they belong to placement (G), not rhythm.
+
+**R sampling ablation** ([table](ablation-r-sampling-val100.md)). Guidance 1.0 / 1.25 / 2.0 and pattern
+temperature 0.9 were run on every third val300 chart, with the oracle grid.
+- Lower guidance brings the object count to 1.04× but costs F1 (0.658) and fast-pattern recall (0.465).
+- No setting brings overlap near the human rate.
+- The default (guidance 1.5, temperature 1.0) is kept.
+
+## Next steps (as of 2026-11-28)
 
 - Add these metrics to the harness.
 - Fix the reveal order in the R sampler.

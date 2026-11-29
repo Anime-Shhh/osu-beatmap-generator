@@ -8,26 +8,28 @@ charts:
 - **G** generates positions and slider shapes with rectified flow.
 
 On a 300-chart held-out set, v3 beats the public osu-dreamer checkpoint on onset F1, short-interval
-rhythm, star-rating control and most style distances. Its fast-pattern recall is at the human-vs-human level.
+rhythm, star-rating control and most style distances. Its fast-pattern recall matches the human-vs-human level.
 
 > Output is a **draft for human review**. osu!'s Ranking Criteria prohibit generated hit objects and timing in Ranked maps.
 
 ![v3 pipeline](docs/v3/architecture.png)
 
-## Results (val300, Phase 4)
+## Results (val300)
 
 300 held-out charts, one map per chart, each generated with that chart's own stars / AR / OD / CS / HP / era.
 Every system gets the same budget of 16 candidates and the same selection rule (valid, then closest to target
 stars). Intervals are 95% song-grouped bootstrap. `human-other` scores a second human mapper's chart against the
 reference. Only 73 of the 300 charts have such a partner within 0.5★, so this row is a ceiling estimate on a
-subset. Full table: [docs/v3/results/val300.md](docs/v3/results/val300.md).
+subset. The v3 rows use the corrected rhythm sampler (see [Status](#status-and-next-steps)) and the same trained
+weights as before. Full table, including the pre-fix runs:
+[docs/v3/results/val300.md](docs/v3/results/val300.md).
 
 | System | F1@10 ms | F1@25 ms | ≤¼-beat pair recall | Valid | Star MAE |
 |---|---|---|---|---|---|
 | human vs human (73 charts) | 0.707 [0.667, 0.742] | 0.732 [0.705, 0.759] | 0.516 [0.396, 0.628] | 1.000 | 0.275 |
-| **v3 full (T → R → G)** | **0.571** [0.549, 0.592] | **0.632** [0.616, 0.647] | **0.506** [0.466, 0.541] | **1.000** | **0.127** |
-| v3, oracle grid (human red lines) | 0.639 [0.624, 0.655] | 0.639 [0.625, 0.656] | 0.509 [0.469, 0.543] | 1.000 | 0.128 |
-| v3, oracle grid, human-only G (G0) | 0.639 [0.624, 0.655] | 0.640 [0.625, 0.655] | 0.507 [0.469, 0.541] | 1.000 | 0.136 |
+| **v3 full (T → R → G)** | **0.619** [0.598, 0.639] | **0.680** [0.667, 0.693] | **0.572** [0.529, 0.612] | **1.000** | **0.063** |
+| v3, oracle grid (human red lines) | 0.685 [0.672, 0.697] | 0.685 [0.673, 0.697] | 0.569 [0.525, 0.609] | 1.000 | 0.069 |
+| v3 full, before the sampler fix | 0.571 [0.549, 0.592] | 0.632 [0.616, 0.647] | 0.506 [0.466, 0.541] | 1.000 | 0.127 |
 | osu-dreamer v8 (public checkpoint) | 0.484 [0.464, 0.503] | 0.615 [0.599, 0.629] | 0.340 [0.287, 0.393] | 0.997 | 0.300 |
 | osu-dreamer v8, fine-tuned on our pilot set | 0.482 [0.461, 0.501] | 0.617 [0.601, 0.631] | 0.325 [0.272, 0.381] | 0.997 | 0.276 |
 | osu-dreamer, trained from scratch on our pilot set | 0.268 [0.242, 0.293] | 0.346 [0.314, 0.375] | 0.025 [0.014, 0.037] | 0.637 | 0.198 |
@@ -36,32 +38,40 @@ Style: paired excess distance over the human reference on the same songs. 0 mean
 
 | Metric | human-other | v3 full | osu-dreamer v8 |
 |---|---|---|---|
-| snap-divisor JS | 0.000 | **0.001** | 0.434 |
-| rhythm trigram JS | 0.000 | **0.029** | 0.457 |
-| spacing W1 | 0.025 | **0.099** | 0.146 |
-| turn-angle W1 | −0.020 | 0.062 | 0.068 |
-| stack-rate diff | 0.015 | **0.080** | 0.153 |
-| slider curve-type JS | 0.000 | **0.023** | 0.116 |
-| slider length W1 (px) | 2.5 | 26.1 | 23.3 |
-| density W1 (objects/min) | 0.4 | 21.8 | **−3.0** |
-| SV changes W1 (/min) | −0.1 | **4.2** | 67.0 |
-| new combo on downbeat diff | −0.02 | **0.14** | 0.56 |
+| snap-divisor JS | 0.000 | **0.002** | 0.434 |
+| rhythm trigram JS | 0.000 | **0.005** | 0.457 |
+| spacing W1 | 0.025 | **0.058** | 0.146 |
+| turn-angle W1 | −0.020 | **0.050** | 0.068 |
+| stack-rate diff | 0.015 | **−0.038** | 0.153 |
+| slider curve-type JS | 0.000 | **0.008** | 0.116 |
+| slider length W1 (px) | 2.5 | **−12.2** | 23.3 |
+| density W1 (objects/min) | 0.4 | **−1.6** | −3.0 |
+| SV changes W1 (/min) | −0.1 | **4.0** | 67.0 |
+| new combo on downbeat diff | −0.02 | **0.06** | 0.56 |
+| object-kind mix JS | 0.001 | **0.001** | 0.000 |
+| sliders shorter than one circle radius (rate diff) | 0.006 | **0.013** | 0.144 |
+| jump size in circle radii W1 | −0.03 | **0.33** | 0.97 |
+| on-screen overlap rate W1 | −0.002 | **0.049** | 0.096 |
+
+Structure, medians per map (human references on the same charts in brackets): v3 has 1.11× the human object
+count [human-other 1.09×], 35% sliders [43%], 6% of sliders shorter than one circle radius [3%], median jump
+3.2 circle radii [3.6], and 9.5% of objects overlapping an earlier object still on screen [2.8%].
 
 **Findings**
 
 - **Grid-native rhythm is the main advantage.** osu-dreamer emits continuous-time signals, which never snap to
-  the divisors mappers use. v3 is at human level on snap distribution and fast-pattern recall.
-- **The learned timing stage costs little at 25 ms:** 0.639 → 0.632. At 10 ms it costs more (0.639 → 0.571),
+  the divisors mappers use. v3 is at human level on snap distribution, rhythm trigrams, kind mix and density, and
+  its fast-pattern recall matches the human-vs-human level.
+- **The learned timing stage costs little at 25 ms:** 0.685 → 0.680. At 10 ms it costs more (0.685 → 0.619),
   roughly the spread between human mappers' own offsets for the same song (onset-lag IQR 7 ms across human grids).
 - **Rejection sampling, not the model, gives sub-human star error.** The first candidate alone has a star MAE of
-  0.31–0.32.
-- **Teacher-generated geometry did not measurably help G.** G (human + synthetic) and G0 (human-only) are
-  indistinguishable on every metric.
-- **Known gaps:**
-  - R over-generates by about 13% (density excess +21/min, the one metric osu-dreamer wins);
-  - slider length and new-combo placement are the largest style distances;
-  - oracle-grid spacing W1 has a heavily skewed interval that points to a few outlier charts; this is under
-    investigation.
+  0.23.
+- **Teacher-generated geometry did not measurably help G.** G (human + synthetic) and G0 (human-only) were
+  indistinguishable on every metric in the pre-fix run.
+- **The sampler matters as much as the weights.** Fixing the order in which R reveals tokens (same checkpoint)
+  added 0.05 F1 and removed the 13% over-density.
+- **Known gap: placement.** Objects overlap earlier objects that are still on screen about three times as often as
+  in human maps, and jumps are about 10% shorter. This is the current work item.
 - **The osu-dreamer v8 comparison has a caveat:** v8's pretraining set is unknown and may overlap val300, which
   would only favour it.
 
@@ -178,19 +188,23 @@ more slowly. The Slurm drivers in [scripts/amarel/v3](scripts/amarel/v3) cover P
 
 Phases 0–4 of the plan are complete: data, evaluation harness, pilot, training, and integration plus evaluation.
 
-**Known issues found after Phase 4** ([diagnosis](docs/v3/results/diagnosis-2026-11-28.md)). Play-testing found
-problems that the metrics above do not measure. A fix is in progress.
-- **Slider flood.** About 95% of v3's objects are sliders, against 50% in human maps, and 28% of them are shorter
-  than one circle radius. The cause is an inference bug in R's sampler: it reveals duration and SV tokens before
-  an onset's kind, and the model reads those tokens as a slider.
-- **Spacing outliers.** The skewed oracle-grid spacing interval comes from a few near-duplicate onsets 1–8 ms
-  apart.
-- **On-screen overlap.** Overlap with objects still on screen is above the human rate (9.4% vs 2.8%).
+**Fixed after Phase 4** ([diagnosis](docs/v3/results/diagnosis-2026-11-28.md)). Play-testing found a slider
+flood that the Phase 4 metrics did not measure: about 95% of objects were sliders (humans 50%), many shorter than
+one circle radius.
+- **Cause:** R's sampler revealed duration, repeat and SV tokens before an onset's kind. Training only ever shows
+  those tokens next to a slider, so the model read them as "slider". The sampler now reveals attributes in
+  dependency order: pattern, then kind, then duration and repeats, then SV.
+- **Effect:** same weights, slider share 35%, density at the human level, F1@25 0.632 → 0.680.
+- **Also fixed:** near-duplicate onsets 1–8 ms apart (a partial beat before a red line), which caused the skewed
+  oracle-grid spacing interval.
+- **New metrics:** the harness now reports structure metrics: kind mix, short sliders, jump size, spread and
+  on-screen overlap.
+- **Sampling settings:** an ablation over guidance scale and pattern temperature
+  ([results](docs/v3/results/ablation-r-sampling-val100.md)) found no setting that beats the default.
 
 Open items:
 
-- density calibration for R;
-- the spacing outliers;
+- on-screen overlap and compressed jumps in G (in progress);
 - realism-classifier and memorization metrics;
 - audio-intervention tests;
 - ablations (era conditioning, R scale or seed);

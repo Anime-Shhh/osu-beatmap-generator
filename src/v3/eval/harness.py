@@ -38,12 +38,13 @@ import numpy as np
 from src.v3.common import io
 from src.v3.common.sharding import array_task, cpu_count, stable_bucket
 from src.v3.eval.match import short_pair_recall
-from src.v3.eval.metrics import (distribution_distance, map_distributions, pooled, reference_metrics,
-                                 summarize_chart, summary_stats, validity)
+from src.v3.eval.metrics import (METRICS_VERSION, distribution_distance, map_distributions, pooled,
+                                 reference_metrics, summarize_chart, summary_stats, validity)
 
 DEFAULT_SET = "val300"
 STAR_BUCKETS = (0, 2, 3, 4, 5, 6, 7, 99)
-MACRO = ("f1_10", "f1_25", "f1_50", "typed_f1_25", "valid", "ref_valid", "abs_star_err")
+MACRO = ("f1_10", "f1_25", "f1_50", "typed_f1_25", "valid", "ref_valid", "abs_star_err",
+         "object_ratio", "slider_share_diff", "visible_overlap_diff")
 CEILING_MAX_DSTARS = 0.5
 
 
@@ -58,11 +59,18 @@ def eval_rows(root: Path, set_name: str = DEFAULT_SET) -> list[dict[str, Any]]:
     """Manifest rows of an eval set (fixed order) joined with their native .osu paths."""
     from src.v3.data.cache import load_manifest
     from src.v3.data.jobs import load_index
-    shas = io.read_json(root / "manifest" / "eval_sets.json")[set_name]
+    base, every = _subset(set_name)
+    shas = io.read_json(root / "manifest" / "eval_sets.json")[base][::every]
     rows, _ = load_manifest(root)
     by_sha = {r["chart_sha256"]: r for r in rows}
     index = {r["chart_sha256"]: r for r in load_index(synthetic=False)}
     return [dict(by_sha[s], native_path=index[s]["native_path"], audio_locator=index[s]["audio"]) for s in shas]
+
+
+def _subset(set_name: str) -> tuple[str, int]:
+    """"val300_every3" = every third chart of val300 (a fixed subset for cheap ablations)."""
+    m = re.fullmatch(r"(.+)_every(\d+)", set_name)
+    return (m.group(1), int(m.group(2))) if m else (set_name, 1)
 
 
 def system_dir(root: Path, set_name: str, system: str) -> Path:
@@ -120,7 +128,7 @@ def select_best(candidates: list[dict], stars: float) -> dict | None:
 
 def run_generate(root: Path, set_name: str, system: str, rhythm_run: Path, placement_run: Path,
                  timing_run: Path | None, shard: int, shards: int, n_rhythm: int, n_place: int, seed: int,
-                 cfg: float) -> None:
+                 cfg: float, pattern_temperature: float | None = None) -> None:
     """GPU job: one map per eval chart with the chart's own conditioning. Resumes per chart."""
     import torch
     from src.v3.data.osu import RedLine
@@ -130,6 +138,8 @@ def run_generate(root: Path, set_name: str, system: str, rhythm_run: Path, place
     binding = {"mode": mode, "candidates": [n_rhythm, n_place], "seed": seed, "cfg": cfg,
                "runs": {k: (str(v), io.sha256_file(v / "best.pt")) if v else None
                         for k, v in (("timing", timing_run), ("rhythm", rhythm_run), ("placement", placement_run))}}
+    if pattern_temperature is not None:
+        binding["pattern_temperature"] = pattern_temperature
     out, raw_out = prepare_system(root, set_name, system, binding)
     status = root / "evals" / set_name / "status" / f"generate-{system}-{shard:03d}.json"
     io.write_status(status, "running", system=system)
@@ -156,6 +166,7 @@ def run_generate(root: Path, set_name: str, system: str, rhythm_run: Path, place
                                       era=era_bucket(r.get("beatmap_set_id"), cuts), red_lines=red,
                                       n_rhythm=n_rhythm, n_place=n_place,
                                       seed=seed * 1_000_003 + int(sha[:8], 16) % (1 << 30), cfg=cfg,
+                                      pattern_temperature=pattern_temperature,
                                       title=sha[:12], artist="eval")
             best, raw = res["best"], (res["candidates"][0] if res["candidates"] else None)
             record = {"cond": res["cond"], "red_lines": [[l.time_ms, l.beat_ms, l.meter] for l in res["lines"]],
@@ -251,10 +262,17 @@ def _score_one(args) -> dict:
     m = reference_metrics(gen, ref)
     v = validity(gen)
     star_err = (gen["stars"] - row["stars"]) if gen["stars"] is not None else float("nan")
-    return {**base, "status": "ok", **m, "valid": float(v["valid"]), "heads_out": v["heads_out"],
+    gen_dist = map_distributions(gen)
+    paired = {"object_ratio": len(gen["time"]) / max(1, len(ref["time"])),
+              "slider_share_diff": gen_dist["slider_frac"] - ref_dist["slider_frac"],
+              "visible_overlap_diff": gen_dist["visible_overlap"] - ref_dist["visible_overlap"],
+              "slider_share": gen_dist["slider_frac"], "ref_slider_share": ref_dist["slider_frac"],
+              "visible_overlap": gen_dist["visible_overlap"], "ref_visible_overlap": ref_dist["visible_overlap"],
+              "min_gap_ms": gen_dist["min_gap_ms"]}
+    return {**base, "status": "ok", **m, **paired, "valid": float(v["valid"]), "heads_out": v["heads_out"],
             "bodies_out": v["bodies_out"], "body_overshoot_px": v["body_overshoot_px"], "path_failures": v["path_failures"], "overlaps": v["overlaps"], "off_grid_frac": v["off_grid_frac"],
             "stars_gen": gen["stars"], "star_err": star_err, "abs_star_err": abs(star_err),
-            "selected": side.get("selected"), "dist": map_distributions(gen), "ref_dist": ref_dist}
+            "selected": side.get("selected"), "dist": gen_dist, "ref_dist": ref_dist}
 
 
 def _band_one(path: str):
@@ -266,7 +284,7 @@ def human_band(root: Path, workers: int) -> dict:
     """Pooled distributions of the train human band (cached; keyed by the band's chart list)."""
     from src.v3.data.jobs import load_index
     shas = io.read_json(root / "manifest" / "eval_sets.json")["human_band_train"]
-    key = io.sha256_json(shas)
+    key = io.sha256_json({"charts": shas, "metrics_version": METRICS_VERSION})
     cache = root / "evals" / "band" / "human_band_train.pkl"
     if cache.exists():
         with open(cache, "rb") as handle:
@@ -315,6 +333,9 @@ def aggregate(rows: list[dict], band: dict, reps: int = 1000, dist_reps: int = 2
     macro = {}
     for k in MACRO:
         vals = np.array([r.get(k, float("nan")) for r in scored], float)
+        if not np.isfinite(vals).any():          # a metric this system has no value for (e.g. scored before it existed)
+            macro[k] = {"mean": float("nan"), "lo": float("nan"), "hi": float("nan")}
+            continue
         boots = [float(np.nanmean(vals[idx])) for idx in _boot_groups(groups, reps)] if len(vals) else []
         lo, hi = _ci(boots)
         macro[k] = {"mean": float(np.nanmean(vals)) if len(vals) else float("nan"), "lo": lo, "hi": hi}
@@ -400,7 +421,8 @@ def run_table(root: Path, set_name: str) -> str:
                      f"{_fmt(s['macro']['f1_25'])} | {_fmt(s['pooled']['f1_25_pooled'])} | {_fmt(s['pooled']['short_pair_recall'])} | "
                      f"{_fmt(s['macro']['valid'])} | {_fmt(s['macro'].get('ref_valid'))} | {_fmt(s['macro']['abs_star_err'])} |")
     keys = ["snap_js", "trigram_js", "spacing_w1", "turn_w1", "stack_rate_diff", "curve_js", "slider_len_w1",
-            "density_w1", "sv_changes_w1", "nc_downbeat_diff", "overshoot_w1"]
+            "density_w1", "sv_changes_w1", "nc_downbeat_diff", "overshoot_w1", "kind_js", "short_slider_diff",
+            "jump_r_w1", "visible_overlap_w1"]
     raw = lambda d: " | ".join("—" if not math.isfinite(d.get(k, math.nan)) else f"{d[k]:.3f}" for k in keys)
     with_d = [s for s in summaries if "system_vs_band" in s.get("distribution", {})]
     lines += ["", "Distance to the train human band (point estimates; sample-size biased, so read each system "
@@ -417,9 +439,33 @@ def run_table(root: Path, set_name: str) -> str:
     for s in with_d:
         ex = s["distribution"]["excess_over_human"]
         lines.append(f"| {s['system']} | " + " | ".join(_fmt(ex.get(k)) for k in keys) + " |")
+    lines += _structure_table(summaries)
     text = "\n".join(lines) + "\n"
     _write_text_atomic(root / "evals" / set_name / "table.md", text)
     return text
+
+
+def _structure_table(summaries: list[dict]) -> list[str]:
+    """What a player sees: kind mix, slider size, jumps, spread, on-screen overlap (medians; human = same charts)."""
+    cols = [("slider_share", "slider share", 2), ("short_slider_rate", "sliders < 1 radius", 3),
+            ("slider_beats_median", "slider beats (median)", 2), ("jump_r_median", "jump in radii (median)", 2),
+            ("spread_median", "spread from centre px", 0), ("visible_overlap_median", "visible overlap", 3),
+            ("skip_overlap_median", "i/i+2 overlap", 3), ("maps_with_gap_under_30ms", "maps with a <30 ms gap", 3)]
+    with_d = [s for s in summaries if "system_stats" in s.get("distribution", {})]
+    if not with_d:
+        return []
+    f = lambda v, d: "—" if v is None or not math.isfinite(v) else f"{v:.{d}f}"
+    out = ["", "Structure (pooled / per-map medians; read each system against human_ref):", "",
+           "| system | objects / human (mean) | " + " | ".join(c[1] for c in cols) + " | jump radii at 1/4 · 1/2 · 1 · 2 beats |",
+           "|---|---|" + "---|" * len(cols) + "---|"]
+    by_gap = lambda st: " · ".join(f(st.get("jump_r_by_gap", {}).get(g), 2) for g in ("1/4", "1/2", "1", "2"))
+    ref = max(with_d, key=lambda s: s["n"].get("ok", 0))["distribution"]["human_ref_stats"]
+    out.append("| **human_ref** | 1.00 | " + " | ".join(f(ref.get(c[0]), c[2]) for c in cols) + f" | {by_gap(ref)} |")
+    for s in with_d:
+        st = s["distribution"]["system_stats"]
+        ratio = s["macro"].get("object_ratio", {}).get("mean")
+        out.append(f"| {s['system']} | {f(ratio, 2)} | " + " | ".join(f(st.get(c[0]), c[2]) for c in cols) + f" | {by_gap(st)} |")
+    return out
 
 
 # --------------------------------------------------------------------- cli --
@@ -438,13 +484,15 @@ def main(argv=None):
     p.add_argument("--candidates", default="4x4")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--cfg", type=float, default=1.5)
+    p.add_argument("--pattern-temperature", type=float, default=None)
     p.add_argument("--allow-missing", action="store_true")
     a = p.parse_args(argv)
     root = _root(a.data)
     if a.command == "generate":
         nr, ng = (int(x) for x in a.candidates.split("x"))
         run_generate(root, a.set, a.system, Path(a.rhythm_run), Path(a.placement_run),
-                     Path(a.timing_run) if a.timing_run else None, array_task(a.shard), a.shards, nr, ng, a.seed, a.cfg)
+                     Path(a.timing_run) if a.timing_run else None, array_task(a.shard), a.shards, nr, ng, a.seed, a.cfg,
+                     a.pattern_temperature)
     elif a.command == "ceiling":
         run_ceiling(root, a.set)
     elif a.command == "score":

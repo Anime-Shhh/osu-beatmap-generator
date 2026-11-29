@@ -7,13 +7,15 @@
 #SBATCH --account=general
 # Amarel "k" nodes (halk*, gpuk*) see a diverged, stale copy of /scratch and /home since 2026-11-24;
 # jobs there die instantly (signal 53) or write where the login side never sees it.
-#SBATCH --exclude=gpuk[001-018],halk[0001-0159]
+# gpu029 has a GPU with uncorrectable ECC errors (2026-11-26).
+#SBATCH --exclude=gpuk[001-018],halk[0001-0159],gpu029
 #SBATCH --array=0-7
 #SBATCH --gres=gpu:1
 #SBATCH --constraint=adalovelace|ampere
-#SBATCH --cpus-per-task=8
-#SBATCH --mem=48G
-#SBATCH --time=06:00:00
+# Measured 2026-11-26 (L40S, 4x4 candidates): ~20 min per shard, 3.5 GB GPU memory, 2.5 GB RAM, ~1 core.
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=16G
+#SBATCH --time=01:30:00
 #SBATCH --requeue
 #SBATCH --output=/scratch/asj102/osu_project/logs/v3-evalgen-%A_%a.log
 set -euo pipefail

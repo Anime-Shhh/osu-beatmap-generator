@@ -149,6 +149,71 @@ class RhythmModelTest(unittest.TestCase):
         last_bits = model.pattern_bits[state["pattern"][0, -1]]
         self.assertFalse(last_bits[12:].any())                          # partial beat respected
 
+    def test_sampler_only_shows_training_reachable_states(self):
+        """Training targets give a circle N/A dur/spans and a slider-less beat N/A SV, so a real value there
+        means "slider". The sampler must never put one in the state before (or without) a slider kind."""
+        patterns = [1, 1 | (1 << 12), 1 | (1 << 6) | (1 << 12) | (1 << 18), 1 << 12, (1 << 12) | (1 << 21)]
+        torch.manual_seed(3)
+        model = RhythmModel(patterns, K=4, n_dur=8, n_sv=3, d=64, depth=2, heads=4, frontend_width=32,
+                            attr_dim=8, cond_dim=32).eval()
+        batch = _rhythm_batch()
+        n_dur, n_dur_all, n_sv = model.n_dur, model.sizes["dur"], model.n_sv
+        seen = []
+        real_forward = model.forward
+
+        def check(st):
+            kind, dur, spans = st["attrs"][..., 0], st["attrs"][..., 1], st["attrs"][..., 2]
+            real_dur = dur < n_dur_all
+            self.assertTrue((kind[real_dur & (dur < n_dur)] == 1).all(), "slider duration without a visible slider")
+            self.assertTrue((kind[real_dur & (dur >= n_dur)] == 2).all(), "spinner length without a visible spinner")
+            self.assertTrue((kind[spans < 32] == 1).all(), "repeat count without a visible slider")
+            beat_has_slider = (kind == 1).any(-1)
+            self.assertTrue(beat_has_slider[st["sv"] < n_sv].all(), "SV on a beat with no visible slider")
+
+        def spy(state, *args, **kwargs):
+            check(state)
+            seen.append(1)
+            return real_forward(state, *args, **kwargs)
+
+        model.forward = spy
+        for seed in range(4):
+            state, logp = model.sample(batch, steps=8, cfg=1.5, generator=torch.Generator().manual_seed(seed))
+            check(state)
+            m = batch["mask"]
+            self.assertFalse((state["pattern"][m] == model.mask_id("pattern")).any())
+            for j, name in enumerate(ATTRS):
+                self.assertFalse((state["attrs"][..., j][m] == model.mask_id(name)).any(), name)
+            self.assertFalse((state["sv"][m] == model.mask_id("sv")).any())
+            kind = state["attrs"][..., 0]
+            circle = kind == 0
+            self.assertTrue((state["attrs"][..., 1][circle] == model.na_id("dur")).all())
+            self.assertTrue((state["attrs"][..., 2][circle] == model.na_id("spans")).all())
+            slider_beat = (kind == 1).any(-1) & m
+            self.assertTrue((state["sv"][slider_beat] < n_sv).all())                 # every slider beat has an SV
+            self.assertTrue((logp["sv"][slider_beat] < 0).all())                     # ... and the log-probs the legalizer reads
+            self.assertTrue((state["sv"][~(kind == 1).any(-1) & m] == model.na_id("sv")).all())
+        self.assertGreater(len(seen), 8)
+
+
+class LegalizerTest(unittest.TestCase):
+    def test_partial_beat_does_not_duplicate_the_next_downbeat(self):
+        from src.v3.data.grid import SLOT_TICKS, build_grid
+        from src.v3.data.osu import RedLine
+        from src.v3.infer.legalize import events_from_tokens
+        # beat 2 is cut by a red line at 1251 ms (frac 0.502), so its half-beat slot (1250 ms) is still valid
+        grid = build_grid([RedLine(0.0, 500.0, 4), RedLine(1251.0, 500.0, 4)], 0.0, 3000.0)
+        L = len(grid)
+        half = 1 << SLOT_TICKS.index(24)
+        pattern = np.ones(L, np.int64)                     # vocabulary id 1 = an onset on slot 0
+        pattern[2] = 2                                     # id 2 = slot 0 and the half beat
+        attrs = np.zeros((L, 2, 5), np.int64)              # circles
+        ev = events_from_tokens(pattern, attrs, np.zeros((L, 2)), grid, patterns=[1, 1 | half], durations=[24],
+                                sv_classes=[1.0, 1.5], na={"dur": 2})
+        times = [e.time_ms for e in ev]
+        self.assertIn(1251.0, times)                       # the new red line's first beat is kept
+        self.assertNotIn(1250.0, times)                    # the 1 ms-earlier half-beat onset is dropped
+        self.assertGreaterEqual(min(np.diff(times)), 30.0)
+
 
 def _placement_batch(b=2, n=24, T=4000):
     torch.manual_seed(1)

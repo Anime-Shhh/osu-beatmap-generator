@@ -50,6 +50,7 @@ def events_from_tokens(pattern, attrs, sv_logp, grid: BeatGrid, patterns: list[i
                 ev.span_ticks = float((dur - n_dur + 1) * TICKS) if n_dur <= dur < na["dur"] else 2.0 * TICKS
             events.append(ev)
     events.sort(key=lambda e: e.time_ms)
+    events = _drop_near_duplicates(events)
     _fix_holds(events)
     _assign_sv(events, sv_logp, sv_classes)
     if events:
@@ -58,6 +59,20 @@ def events_from_tokens(pattern, attrs, sv_logp, grid: BeatGrid, patterns: list[i
         if e.kind == 2 or (i and events[i - 1].kind == 2):
             e.new_combo = True
     return events
+
+
+def _drop_near_duplicates(events: list[Event]) -> list[Event]:
+    """Two onsets closer than max(MIN_GAP_MS, 1/16 beat) are one onset. This happens when a partial beat
+    before a red line holds a slot a few ms before the new line's first beat. Keep the beat start (tick 0),
+    otherwise the earlier onset."""
+    kept: list[Event] = []
+    for e in events:
+        if kept and e.time_ms - kept[-1].time_ms < max(MIN_GAP_MS, MIN_GAP_BEATS * kept[-1].beat_ms) - 1e-6:
+            if e.tick == 0 and kept[-1].tick != 0:
+                kept[-1] = e
+            continue
+        kept.append(e)
+    return kept
 
 
 def _fix_holds(events: list[Event]) -> None:

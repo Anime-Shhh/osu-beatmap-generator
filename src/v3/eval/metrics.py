@@ -18,6 +18,48 @@ from src.v3.data.osu import RedLine
 from src.v3.eval.match import match_onsets, onset_scores, short_pair_recall
 
 DIVISORS = (1, 2, 3, 4, 6, 8, 12, 16)
+METRICS_VERSION = 2          # bump when map_distributions changes (invalidates the cached human band)
+STACK_PX = 3.0               # heads closer than this are a stack (doubles / triples), not a jump
+MIN_GAP_MS = 30.0            # spacing gaps are floored here (= the legalizer's minimum gap)
+
+
+def circle_radius(cs: float) -> float:
+    """osu!stable hit-circle radius in playfield px."""
+    return 54.4 - 4.48 * float(cs)
+
+
+def preempt_ms(ar: float) -> float:
+    """How long before its hit time an object fades in (osu! approach rate)."""
+    ar = float(ar)
+    return 1200.0 + 600.0 * (5.0 - ar) / 5.0 if ar < 5 else 1200.0 - 750.0 * (ar - 5.0) / 5.0
+
+
+def overlap_rates(x, y, t, end, r: float, preempt: float) -> tuple[float, float]:
+    """Visual overlap a player sees, as fractions of objects.
+
+    visible: a head lands 3 px .. 2r from an earlier object (not the one right before it) that is still on
+             screen when it fades in, i.e. the circles are drawn on top of each other without being a stack.
+    skip:    the i / i+2 pattern: heads i and i+2 within 1.5r and on screen together while i+1 is apart
+             (> 2r from both).
+    """
+    n = len(t)
+    if n < 3:
+        return 0.0, 0.0
+    p = np.stack([x, y], 1).astype(np.float64)
+    vis = 0
+    for j in range(2, n):
+        i = j - 2
+        while i >= 0 and t[j] - preempt < end[i]:
+            d = float(np.hypot(*(p[j] - p[i])))
+            if STACK_PX <= d < 2 * r:
+                vis += 1
+                break
+            i -= 1
+    step = np.linalg.norm(np.diff(p, axis=0), axis=1)
+    d02 = np.linalg.norm(p[2:] - p[:-2], axis=1)
+    skip = ((t[2:] - preempt < end[:-2]) & (d02 >= STACK_PX) & (d02 < 1.5 * r)
+            & (step[:-1] > 2 * r) & (step[1:] > 2 * r))
+    return vis / n, float(skip.sum()) / n
 
 
 def summarize_chart(text: str) -> dict[str, Any] | None:
@@ -36,7 +78,8 @@ def summarize_converted(meta: dict, cols: dict) -> dict[str, Any]:
             "slot": cols["slot"], "beat_pos": beat_pos, "bim": bim, "nc": cols["new_combo"].astype(bool),
             "x": cols["x"], "y": cols["y"], "curve": cols["curve"], "length": cols["pixel_length"],
             "sv": cols["sv"], "spans": cols["spans"], "stars": meta.get("descriptors", {}).get("stars"),
-            "headings": cols["headings"], "path_ok": cols["path_ok"].astype(bool)}
+            "headings": cols["headings"], "path_ok": cols["path_ok"].astype(bool), "beat_ms": cols["beat_ms"],
+            "cs": float(meta.get("cs", 4.0)), "ar": float(meta.get("ar", 9.0))}
 
 
 # ------------------------------------------------------- per-map vs reference ----
@@ -118,22 +161,36 @@ def map_distributions(s: dict) -> dict[str, Any]:
     tl = t[live]
     seg = np.diff(h, axis=0)
     dist = np.linalg.norm(seg, axis=1)
-    gap_ms = np.maximum(np.diff(tl), 1.0)
+    raw_gap = np.diff(tl)
+    gap_ms = np.maximum(raw_gap, MIN_GAP_MS)      # a near-duplicate onset must not dominate a pooled metric
     a, b = seg[:-1], seg[1:]
     ok = (dist[:-1] > 8) & (dist[1:] > 8)
     ang = np.arctan2(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0], (a * b).sum(1))[ok]
     gb = np.diff(s["beat_pos"][live])
     short = (gb > 0) & (gb <= 0.25 + 1e-3)
-    stacked = dist[short] < 3.0 if short.any() else np.zeros(0, bool)
+    stacked = dist[short] < STACK_PX if short.any() else np.zeros(0, bool)
     sl = k == 1
     sv = s["sv"][sl]
     minutes = max((t[-1] - t[0]) / 60000.0, 1e-3)
     nc = s["nc"] & on
+    # structure a player sees: kind mix, slider size, jump size in circle radii, spread, on-screen overlap
+    cs, ar = s.get("cs", 4.0), s.get("ar", 9.0)
+    r = circle_radius(cs)
+    jump = dist >= STACK_PX
+    beat_ms = s.get("beat_ms")
+    slider_beats = ((s["end"] - t)[sl] / np.maximum(beat_ms[sl], 1.0)).tolist() if beat_ms is not None else []
+    vis, skip = overlap_rates(s["x"][live], s["y"][live], tl, s["end"][live], r, preempt_ms(ar))
     return {"divisors": div, "trigrams": tri, "spacing_per_ms": dist / gap_ms, "turn": ang,
             "stack": stacked.tolist(), "curves": s["curve"][sl].tolist(), "slider_len": s["length"][sl].tolist(),
             "density_per_min": len(t) / minutes, "sv_changes_per_min": int(np.sum(np.abs(np.diff(sv)) > 1e-6)) / minutes,
             "nc_on_downbeat": float(np.mean((s["bim"][nc] == 0) & (s["tick"][nc] == 0))) if nc.any() else float("nan"),
-            "overshoot_px": body_overshoot_px(s)}
+            "overshoot_px": body_overshoot_px(s),
+            "kinds": k.astype(int).tolist(), "short_slider": (s["length"][sl] < r).tolist(),
+            "slider_beats": slider_beats, "jump_r": (dist[jump] / r).tolist(), "jump_gap_beats": gb[jump].tolist(),
+            "n_objects": int(len(t)), "slider_frac": float(np.mean(sl)) if len(t) else float("nan"),
+            "spread_px": float(np.mean(np.linalg.norm(h - [256.0, 192.0], axis=1))) if len(h) else float("nan"),
+            "visible_overlap": vis, "skip_overlap": skip,
+            "min_gap_ms": float(raw_gap.min()) if len(raw_gap) else float("nan")}
 
 
 def _hist(values, keys):
@@ -157,13 +214,19 @@ def _w1(a, b):
 
 
 def pooled(dists: list[dict]) -> dict[str, Any]:
-    cat = lambda k: [v for d in dists for v in d[k]]
+    cat = lambda k: [v for d in dists for v in d.get(k, ())]
+    per_map = lambda k: np.array([d[k] for d in dists if k in d and not math.isnan(d[k])], float)
     return {"divisors": cat("divisors"), "trigrams": cat("trigrams"), "spacing": np.array(cat("spacing_per_ms")),
             "turn": np.array(cat("turn")), "stack": np.array(cat("stack"), float), "curves": cat("curves"),
             "slider_len": np.array(cat("slider_len")), "density": np.array([d["density_per_min"] for d in dists]),
             "sv_changes": np.array([d["sv_changes_per_min"] for d in dists]),
             "nc_down": np.array([d["nc_on_downbeat"] for d in dists if not math.isnan(d["nc_on_downbeat"])]),
-            "overshoot": np.array([d.get("overshoot_px", math.nan) for d in dists if not math.isnan(d.get("overshoot_px", math.nan))])}
+            "overshoot": np.array([d.get("overshoot_px", math.nan) for d in dists if not math.isnan(d.get("overshoot_px", math.nan))]),
+            "kinds": cat("kinds"), "short_slider": np.array(cat("short_slider"), float),
+            "slider_beats": np.array(cat("slider_beats")), "jump_r": np.array(cat("jump_r")),
+            "jump_gap_beats": np.array(cat("jump_gap_beats")), "slider_frac": per_map("slider_frac"),
+            "spread": per_map("spread_px"), "visible_overlap": per_map("visible_overlap"),
+            "skip_overlap": per_map("skip_overlap"), "min_gap_ms": per_map("min_gap_ms")}
 
 
 def distribution_distance(a: dict, b: dict) -> dict[str, float]:
@@ -180,7 +243,25 @@ def distribution_distance(a: dict, b: dict) -> dict[str, float]:
         "sv_changes_w1": _w1(a["sv_changes"], b["sv_changes"]),
         "nc_downbeat_diff": float(abs(np.mean(a["nc_down"]) - np.mean(b["nc_down"]))) if len(a["nc_down"]) and len(b["nc_down"]) else float("nan"),
         "overshoot_w1": _w1(a.get("overshoot", np.zeros(0)), b.get("overshoot", np.zeros(0))),
+        "kind_js": _js(_hist(a.get("kinds", []), (0, 1, 2)), _hist(b.get("kinds", []), (0, 1, 2))),
+        "short_slider_diff": _mean_diff(a.get("short_slider"), b.get("short_slider")),
+        "slider_beats_w1": _w1(a.get("slider_beats", ()), b.get("slider_beats", ())),
+        "jump_r_w1": _w1(a.get("jump_r", ()), b.get("jump_r", ())),
+        "spread_w1": _w1(a.get("spread", ()), b.get("spread", ())),
+        "visible_overlap_w1": _w1(a.get("visible_overlap", ()), b.get("visible_overlap", ())),
+        "skip_overlap_w1": _w1(a.get("skip_overlap", ()), b.get("skip_overlap", ())),
     }
+
+
+def _mean_diff(a, b) -> float:
+    if a is None or b is None or len(a) == 0 or len(b) == 0:
+        return float("nan")
+    return float(abs(np.mean(a) - np.mean(b)))
+
+
+def _med(v) -> float:
+    v = np.asarray(v if v is not None else (), float)
+    return float(np.median(v)) if len(v) else float("nan")
 
 
 def summary_stats(p: dict) -> dict[str, float]:
@@ -189,4 +270,21 @@ def summary_stats(p: dict) -> dict[str, float]:
             "sv_changes_median": float(np.median(p["sv_changes"])) if len(p["sv_changes"]) else float("nan"),
             "overshoot_rate": float(np.mean(p["overshoot"] > 0)) if len(p.get("overshoot", [])) else float("nan"),
             "curve_mix": {k: float(v) for k, v in zip("LPBC", _hist(p["curves"], (1, 2, 3, 4)))},
-            "snap_mix": {str(k): float(v) for k, v in zip((0,) + DIVISORS, _hist(p["divisors"], (0,) + DIVISORS))}}
+            "snap_mix": {str(k): float(v) for k, v in zip((0,) + DIVISORS, _hist(p["divisors"], (0,) + DIVISORS))},
+            "slider_share": float(np.mean(np.asarray(p.get("kinds", []), int) == 1)) if len(p.get("kinds", [])) else float("nan"),
+            "short_slider_rate": float(np.mean(p["short_slider"])) if len(p.get("short_slider", [])) else float("nan"),
+            "slider_beats_median": _med(p.get("slider_beats")), "jump_r_median": _med(p.get("jump_r")),
+            "spread_median": _med(p.get("spread")), "visible_overlap_median": _med(p.get("visible_overlap")),
+            "skip_overlap_median": _med(p.get("skip_overlap")),
+            "maps_with_gap_under_30ms": float(np.mean(p["min_gap_ms"] < MIN_GAP_MS)) if len(p.get("min_gap_ms", [])) else float("nan"),
+            "jump_r_by_gap": _jump_by_gap(p)}
+
+
+def _jump_by_gap(p: dict) -> dict[str, float]:
+    """Median jump (circle radii) per beat gap: where placement compresses or stretches vs humans."""
+    j, g = np.asarray(p.get("jump_r", ())), np.asarray(p.get("jump_gap_beats", ()))
+    out = {}
+    for label, lo, hi in (("1/4", 0.2, 0.3), ("1/2", 0.45, 0.55), ("1", 0.95, 1.05), ("2", 1.95, 2.05)):
+        m = (g > lo) & (g < hi)
+        out[label] = float(np.median(j[m])) if m.any() else float("nan")
+    return out
