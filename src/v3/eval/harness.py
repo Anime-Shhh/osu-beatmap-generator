@@ -128,7 +128,7 @@ def select_best(candidates: list[dict], stars: float) -> dict | None:
 
 def run_generate(root: Path, set_name: str, system: str, rhythm_run: Path, placement_run: Path,
                  timing_run: Path | None, shard: int, shards: int, n_rhythm: int, n_place: int, seed: int,
-                 cfg: float, pattern_temperature: float | None = None) -> None:
+                 cfg: float, pattern_temperature: float | None = None, declutter: bool = True) -> None:
     """GPU job: one map per eval chart with the chart's own conditioning. Resumes per chart."""
     import torch
     from src.v3.data.osu import RedLine
@@ -140,6 +140,7 @@ def run_generate(root: Path, set_name: str, system: str, rhythm_run: Path, place
                         for k, v in (("timing", timing_run), ("rhythm", rhythm_run), ("placement", placement_run))}}
     if pattern_temperature is not None:
         binding["pattern_temperature"] = pattern_temperature
+    binding["g_declutter"] = declutter
     out, raw_out = prepare_system(root, set_name, system, binding)
     status = root / "evals" / set_name / "status" / f"generate-{system}-{shard:03d}.json"
     io.write_status(status, "running", system=system)
@@ -166,7 +167,7 @@ def run_generate(root: Path, set_name: str, system: str, rhythm_run: Path, place
                                       era=era_bucket(r.get("beatmap_set_id"), cuts), red_lines=red,
                                       n_rhythm=n_rhythm, n_place=n_place,
                                       seed=seed * 1_000_003 + int(sha[:8], 16) % (1 << 30), cfg=cfg,
-                                      pattern_temperature=pattern_temperature,
+                                      pattern_temperature=pattern_temperature, declutter=declutter,
                                       title=sha[:12], artist="eval")
             best, raw = res["best"], (res["candidates"][0] if res["candidates"] else None)
             record = {"cond": res["cond"], "red_lines": [[l.time_ms, l.beat_ms, l.meter] for l in res["lines"]],
@@ -485,6 +486,7 @@ def main(argv=None):
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--cfg", type=float, default=1.5)
     p.add_argument("--pattern-temperature", type=float, default=None)
+    p.add_argument("--no-declutter", action="store_true")
     p.add_argument("--allow-missing", action="store_true")
     a = p.parse_args(argv)
     root = _root(a.data)
@@ -492,7 +494,7 @@ def main(argv=None):
         nr, ng = (int(x) for x in a.candidates.split("x"))
         run_generate(root, a.set, a.system, Path(a.rhythm_run), Path(a.placement_run),
                      Path(a.timing_run) if a.timing_run else None, array_task(a.shard), a.shards, nr, ng, a.seed, a.cfg,
-                     a.pattern_temperature)
+                     a.pattern_temperature, not a.no_declutter)
     elif a.command == "ceiling":
         run_ceiling(root, a.set)
     elif a.command == "score":

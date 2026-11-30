@@ -4,8 +4,9 @@ State per object (normalized): head (x/256-1, y/192-1) and, for sliders, 32 unit
 heading vectors of equal arc-length steps; the pixel length is *given* (from SV x
 duration), so ``path = head + cumsum(heading * length / 32)`` is exact in length.
 Velocity prediction, self-conditioning, t=1 is data. During the last part of
-sampling the predicted clean state is constrained (exact stacks, combo-group
-translation into the playfield) and re-noised consistently.
+sampling the predicted clean state is constrained (exact stacks, decluttering of
+objects drawn over earlier ones still on screen, combo-group translation into the
+playfield) and re-noised consistently, so the remaining steps adapt to the change.
 """
 from __future__ import annotations
 
@@ -175,10 +176,115 @@ def from_pixels(hp, path_norm):
     return hp / scale - 1, path_norm
 
 
+STACK_PX = 3.0          # heads closer than this are an intended stack (doubles / triples)
+BODY_STRIDE = 8         # slider-body points checked by declutter: every 8th of the 33 centerline points
+SEP_MARGIN_PX = 2.0     # declutter clears circles by this much, so integer export coordinates still clear them
+DECLUTTER_HEAD_INSET = 2.0    # px a decluttered head stays inside the playfield
+DECLUTTER_BODY_SLACK = 8.0    # px a decluttered slider body may run past the playfield (the median human overshoot)
+
+
+def circle_radius(cs):
+    return 54.4 - 4.48 * cs
+
+
+def preempt_ms(ar):
+    return np.where(ar < 5, 1200.0 + 600.0 * (5.0 - ar) / 5.0, 1200.0 - 750.0 * (ar - 5.0) / 5.0)
+
+
+def declutter(hp, pts, batch, passes: int = 3):
+    """Push a head off earlier objects that are still on screen when it fades in.
+
+    A circle drawn over an earlier circle or slider body that is still visible (and that is not the object right
+    before it, nor an intended stack) is what players read as clutter; ranked maps rarely do it (val300: 2.8% of
+    objects vs 9.5% for G alone). For object j, every earlier object i with end_i > t_j - preempt(AR), outside the
+    run of objects stacked just before j, repels j's head to a centre distance of 2 * radius(CS) + margin from
+    i's head and sampled body points. j moves with its slider body; objects stacked on j follow when stacks are
+    re-imposed. A move never takes an object further out than it already is or than a tight box (heads 2 px
+    inside the playfield, bodies within 8 px of it), so decluttering adds no overshoot and export curve fitting
+    cannot push a body out of the legal area. Needs ``time_ms`` / ``end_ms`` in the batch; otherwise a no-op.
+    """
+    if "time_ms" not in batch:
+        return hp, pts, torch.zeros(hp.shape[:2], device=hp.device)
+    H_np = hp.detach().float().cpu().numpy().astype(np.float64)
+    P_np = pts.detach().float().cpu().numpy().astype(np.float64)
+    t_all = batch["time_ms"].float().cpu().numpy()
+    e_all = batch["end_ms"].float().cpu().numpy()
+    kind_all = batch["kind"].cpu().numpy()
+    stack_all = batch["stack"].cpu().numpy()
+    valid_all = batch["mask"].cpu().numpy()
+    radius = circle_radius(batch["cs"].float().cpu().numpy())
+    pre_all = preempt_ms(batch["ar"].float().cpu().numpy())
+    moved = np.zeros(H_np.shape[:2])
+    centre = np.array([256.0, 192.0])
+    head_box = (np.array(HEAD_LO) + DECLUTTER_HEAD_INSET, np.array(HEAD_HI) - DECLUTTER_HEAD_INSET)
+    body_box = (np.array(HEAD_LO) - DECLUTTER_BODY_SLACK, np.array(HEAD_HI) + DECLUTTER_BODY_SLACK)
+    sub = np.arange(0, P_np.shape[2], BODY_STRIDE)
+    for b in range(H_np.shape[0]):
+        h, P, t, e, kind = H_np[b], P_np[b], t_all[b], e_all[b], kind_all[b]
+        sep, pre = 2.0 * float(radius[b]) + SEP_MARGIN_PX, float(pre_all[b])
+        live = valid_all[b] & (kind != 2)
+        n = h.shape[0]
+        # reference points per object: the head, or sampled body points for a slider (padded with the head)
+        R = np.where((kind == 1)[:, None, None], P[:, sub], h[:, None, :])
+        near = np.zeros(n, bool)                    # j sits on j-1 (a stack): j-1 is part of j's stack run
+        near[1:] = np.hypot(*(h[1:] - h[:-1]).T) < STACK_PX
+        start = 0
+        for j in range(1, n):
+            if not live[j] or stack_all[b, j] > 0:
+                continue
+            k = j - 1                                # skip the previous object and anything stacked under it
+            while k > 0 and live[k - 1] and near[k]:
+                k -= 1
+            thr = t[j] - pre
+            while start < k and e[start] <= thr:
+                start += 1
+            if start >= k:
+                continue
+            sel = live[start:k] & (e[start:k] > thr)
+            if not sel.any():
+                continue
+            refs = R[start:k][sel].reshape(-1, 2)
+            prev = h[j - 1]
+            for _ in range(passes):
+                d = h[j][None] - refs
+                dist = np.hypot(d[:, 0], d[:, 1])
+                hit = dist < sep
+                if not hit.any():
+                    break
+                away = np.zeros(2)
+                for v, r in zip(d[hit], dist[hit]):
+                    if r < 1e-3:                     # exactly on top: step sideways from the incoming direction
+                        inc = h[j] - prev
+                        v = np.array([-inc[1], inc[0]]) if np.hypot(*inc) > 1e-3 else np.array([1.0, 0.0])
+                        v = v if np.dot(v, centre - h[j]) >= 0 else -v
+                        r = 0.0
+                    away += v / max(np.hypot(*v), 1e-6) * (sep - r)
+                step = away / max(1.0, np.hypot(*away) / sep)       # at most one separation per pass
+                lo = np.minimum(head_box[0], h[j]) - h[j]
+                hi = np.maximum(head_box[1], h[j]) - h[j]
+                if kind[j] == 1:
+                    pmin, pmax = P[j].min(0), P[j].max(0)
+                    lo = np.maximum(lo, np.minimum(body_box[0], pmin) - pmin)
+                    hi = np.minimum(hi, np.maximum(body_box[1], pmax) - pmax)
+                delta = np.clip(step, lo, hi)
+                if np.hypot(*delta) < 1e-6:
+                    break
+                h[j] += delta
+                P[j] += delta
+                R[j] += delta
+                moved[b, j] += np.hypot(*delta)
+            if j + 1 < n:
+                near[j + 1] = np.hypot(*(h[j + 1] - h[j])) < STACK_PX
+    dev, dt = hp.device, hp.dtype
+    return (torch.as_tensor(H_np, device=dev, dtype=dt), torch.as_tensor(P_np, device=dev, dtype=pts.dtype),
+            torch.as_tensor(moved, device=dev, dtype=torch.float32))
+
+
 @torch.no_grad()
 def sample(model, batch, steps: int = 32, project_from: float = 0.7, cfg: float = 1.0,
-           generator: torch.Generator | None = None, constrain: bool = True):
-    """Euler sampling (t: 0 noise -> 1 data). Returns head px, path px, pre-projection displacement."""
+           generator: torch.Generator | None = None, constrain: bool = True, clear: bool = True):
+    """Euler sampling (t: 0 noise -> 1 data). Returns head px, path px, pre-projection displacement.
+    ``clear`` adds :func:`declutter` to the constraint (needs ``time_ms`` / ``end_ms`` in the batch)."""
     dev = batch["mask"].device
     b, n = batch["mask"].shape
     sm = state_mask(batch).float()
@@ -186,6 +292,7 @@ def sample(model, batch, steps: int = 32, project_from: float = 0.7, cfg: float 
     x_sc = torch.zeros_like(x)
     tokens = model.encode(batch)
     total_disp = torch.zeros(b, n, device=dev)
+    cb = _cpu_batch(batch)      # constraints are per-object loops: run them on the CPU, not as tiny GPU kernels
     for i in range(steps):
         t = torch.full((b,), i / steps, device=dev)
         cond = model.condition(batch, t)
@@ -198,7 +305,7 @@ def sample(model, batch, steps: int = 32, project_from: float = 0.7, cfg: float 
         tf = float(t[0])
         x1 = x + (1 - tf) * v
         if constrain and tf >= project_from:
-            x1, disp = _constrain(x1, batch)
+            x1, disp = _constrain(x1, batch, clear, cb, rounds=1)
             total_disp = torch.maximum(total_disp, disp)
         x1 = x1 * sm
         x_sc = x1
@@ -210,8 +317,7 @@ def sample(model, batch, steps: int = 32, project_from: float = 0.7, cfg: float 
     hp, pts = to_pixels(head, path, batch["length"])
     pre = hp.clone()
     if constrain:
-        hp, pts = _stacks(hp, pts, batch)
-        hp, pts, disp = project_playfield(hp, pts, batch["kind"], batch["nc"], batch["mask"])
+        hp, pts, disp = _constrain_px(hp, pts, cb, clear, rounds=3)
         total_disp = torch.maximum(total_disp, disp)
     return {"head_px": hp, "path_px": pts, "displacement": total_disp, "head_px_unprojected": pre}
 
@@ -231,11 +337,37 @@ def _stacks(hp, pts, batch):
     return hp, pts
 
 
-def _constrain(x1, batch):
+_CPU_KEYS = ("kind", "nc", "stack", "spans", "mask", "time_ms", "end_ms", "cs", "ar")
+
+
+def _cpu_batch(batch):
+    return {k: batch[k].cpu() for k in _CPU_KEYS if k in batch}
+
+
+def _constrain_px(hp, pts, cb, clear: bool, rounds: int = 3):
+    """Stacks, then declutter (objects stacked on a moved one follow) alternating with the playfield footprint
+    for up to ``rounds`` rounds, then the footprint. ``cb`` is the batch's constraint fields on the CPU."""
+    dev, h_dt, p_dt = hp.device, hp.dtype, pts.dtype
+    hp, pts = hp.detach().float().cpu(), pts.detach().float().cpu()
+    hp, pts = _stacks(hp, pts, cb)
+    moved = torch.zeros(hp.shape[:2])
+    disp = torch.zeros_like(moved)
+    for _ in range(rounds if clear else 0):
+        hp, pts, d = project_playfield(hp, pts, cb["kind"], cb["nc"], cb["mask"])
+        disp = disp + d
+        hp, pts, m = declutter(hp, pts, cb)
+        hp, pts = _stacks(hp, pts, cb)
+        moved = moved + m
+        if float(m.max()) == 0.0:
+            break
+    hp, pts, d = project_playfield(hp, pts, cb["kind"], cb["nc"], cb["mask"])
+    return hp.to(dev, h_dt), pts.to(dev, p_dt), (disp + d + moved).to(dev)
+
+
+def _constrain(x1, batch, clear: bool = True, cb=None, rounds: int = 3):
     head, path = unpack(x1)
     path = F.normalize(path.float(), dim=-1).to(x1.dtype)
     hp, pts = to_pixels(head, path, batch["length"])
-    hp, pts = _stacks(hp, pts, batch)
-    hp, pts, disp = project_playfield(hp, pts, batch["kind"], batch["nc"], batch["mask"])
+    hp, pts, disp = _constrain_px(hp, pts, cb if cb is not None else _cpu_batch(batch), clear, rounds)
     head_n, _ = from_pixels(hp, path)
     return pack(head_n.to(x1.dtype), path), disp

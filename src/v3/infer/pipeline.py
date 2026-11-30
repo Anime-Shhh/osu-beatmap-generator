@@ -85,6 +85,7 @@ def placement_batch(events, grid, norm_feats, cond, sm, n, device):
          "stack": rep([e.stack for e in events], np.int64), "spans": rep(np.clip([e.spans for e in events], 0, 32), np.int64),
          "tick": rep(np.clip(tick, 0, 47), np.int64), "bim": rep(np.clip(grid.beat_in_measure[beat], 0, 15), np.int64),
          "scal": rep(scal), "beat_pos": rep(beat + tick / 48.0, np.float32), "length": rep(length, np.float32),
+         "time_ms": rep(t, np.float32), "end_ms": rep(np.maximum(end, t), np.float32),
          "mask": torch.ones(n, len(events), dtype=torch.bool, device=device)}
     for k in ("stars", "ar", "od", "cs", "hp"):
         b[k] = torch.full((n,), float(cond[k]), device=device)
@@ -140,7 +141,7 @@ def load_models(rhythm_run: Path, placement_run: Path, timing_run: Path | None =
 def generate_candidates(M: dict, feats: np.ndarray, *, stars: float, ar: float, od: float, cs: float, hp: float,
                         era: int = 8, red_lines=None, n_rhythm: int = 4, n_place: int = 4, seed: int = 0,
                         cfg: float = 1.5, title: str = "", artist: str = "", audio_name: str = "audio.mp3",
-                        pattern_temperature: float | None = None) -> dict:
+                        pattern_temperature: float | None = None, declutter: bool = True) -> dict:
     """Raw (un-normalized) features [T, 130] -> every exported, re-checked candidate plus the selection.
 
     ``red_lines`` (audio-time RedLine list) replaces the timing model: the oracle-grid evaluation mode.
@@ -176,7 +177,8 @@ def generate_candidates(M: dict, feats: np.ndarray, *, stars: float, ar: float, 
             candidates.append({"rhythm": r, "error": "too few events"})
             continue
         with torch.no_grad(), torch.autocast(device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"):
-            g = place_sample(gmodel, placement_batch(events, grid, nf, cond, sm, n_place, device), steps=32, generator=gen)
+            g = place_sample(gmodel, placement_batch(events, grid, nf, cond, sm, n_place, device), steps=32, generator=gen,
+                             clear=declutter)
         for p in range(n_place):
             placed = [Placed(float(g["head_px"][p, i, 0]), float(g["head_px"][p, i, 1]),
                              g["path_px"][p, i].float().cpu().numpy() if e.kind == 1 else None)
@@ -207,7 +209,7 @@ def strip_text(c: dict | None) -> dict | None:
 def generate(audio_path: Path, out_dir: Path, *, stars: float, ar: float, od: float, cs: float, hp: float,
              timing_run: Path, rhythm_run: Path, placement_run: Path, n_rhythm: int = 4, n_place: int = 4,
              seed: int = 0, title: str = "", artist: str = "", era: int = 8, cfg: float = 1.5,
-             pattern_temperature: float | None = None) -> dict:
+             pattern_temperature: float | None = None, declutter: bool = True) -> dict:
     out_dir.mkdir(parents=True, exist_ok=False)
     M = load_models(rhythm_run, placement_run, timing_run)
     data = audio_path.read_bytes()
@@ -217,7 +219,7 @@ def generate(audio_path: Path, out_dir: Path, *, stars: float, ar: float, od: fl
     title = title or audio_path.stem
     res = generate_candidates(M, feats, stars=stars, ar=ar, od=od, cs=cs, hp=hp, era=era, n_rhythm=n_rhythm,
                               n_place=n_place, seed=seed, cfg=cfg, title=title, artist=artist, audio_name=audio_name,
-                              pattern_temperature=pattern_temperature)
+                              pattern_temperature=pattern_temperature, declutter=declutter)
     best = res["best"]
     report = {"audio": str(audio_path), "container": info.container, "lame_tag": info.lame_tag,
               "requested": {"stars": stars, "ar": ar, "od": od, "cs": cs, "hp": hp}, "cond": res["cond"],
@@ -252,6 +254,7 @@ def main():
     p.add_argument("--artist", default="")
     p.add_argument("--cfg", type=float, default=1.5)
     p.add_argument("--pattern-temperature", type=float, default=None, help="rhythm onset-pattern sampling temperature")
+    p.add_argument("--no-declutter", action="store_true", help="skip pushing objects off earlier on-screen objects")
     a = p.parse_args()
     nr, ng = (int(x) for x in a.candidates.split("x"))
     s = a.stars
@@ -259,7 +262,8 @@ def main():
                    od=a.od if a.od is not None else min(9.0, s + 3.0), cs=a.cs,
                    hp=a.hp if a.hp is not None else min(7.0, s + 2.0), timing_run=Path(a.timing),
                    rhythm_run=Path(a.rhythm), placement_run=Path(a.placement), n_rhythm=nr, n_place=ng, seed=a.seed,
-                   title=a.title, artist=a.artist, cfg=a.cfg, pattern_temperature=a.pattern_temperature)
+                   title=a.title, artist=a.artist, cfg=a.cfg, pattern_temperature=a.pattern_temperature,
+                   declutter=not a.no_declutter)
     print(json.dumps({k: v for k, v in rep.items() if k != "candidates"}, indent=1))
 
 

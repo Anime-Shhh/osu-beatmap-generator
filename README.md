@@ -28,6 +28,7 @@ weights as before. Full table, including the pre-fix runs:
 |---|---|---|---|---|---|
 | human vs human (73 charts) | 0.707 [0.667, 0.742] | 0.732 [0.705, 0.759] | 0.516 [0.396, 0.628] | 1.000 | 0.275 |
 | **v3 full (T → R → G)** | **0.619** [0.598, 0.639] | **0.680** [0.667, 0.693] | **0.572** [0.529, 0.612] | **1.000** | **0.063** |
+| v3 full + G declutter (current default) | 0.617 [0.597, 0.637] | 0.679 [0.666, 0.692] | 0.559 [0.518, 0.597] | 1.000 | 0.132 |
 | v3, oracle grid (human red lines) | 0.685 [0.672, 0.697] | 0.685 [0.673, 0.697] | 0.569 [0.525, 0.609] | 1.000 | 0.069 |
 | v3 full, before the sampler fix | 0.571 [0.549, 0.592] | 0.632 [0.616, 0.647] | 0.506 [0.466, 0.541] | 1.000 | 0.127 |
 | osu-dreamer v8 (public checkpoint) | 0.484 [0.464, 0.503] | 0.615 [0.599, 0.629] | 0.340 [0.287, 0.393] | 0.997 | 0.300 |
@@ -70,8 +71,10 @@ count [human-other 1.09×], 35% sliders [43%], 6% of sliders shorter than one ci
   indistinguishable on every metric in the pre-fix run.
 - **The sampler matters as much as the weights.** Fixing the order in which R reveals tokens (same checkpoint)
   added 0.05 F1 and removed the 13% over-density.
-- **Known gap: placement.** Objects overlap earlier objects that are still on screen about three times as often as
-  in human maps, and jumps are about 10% shorter. This is the current work item.
+- **Placement overlap is fixed at sampling time.** Without retraining, G's declutter step brings on-screen overlap
+  from 9.5% to 1.0% [human 2.8%] at no F1 cost
+  ([details](docs/v3/results/declutter-2026-11-29.md)). It raised star error on 6–8★ charts (MAE
+  0.063 → 0.132). Jumps are still about 10% shorter than human and maps sit closer to the centre.
 - **The osu-dreamer v8 comparison has a caveat:** v8's pretraining set is unknown and may overlap val300, which
   would only favour it.
 
@@ -201,10 +204,15 @@ one circle radius.
   on-screen overlap.
 - **Sampling settings:** an ablation over guidance scale and pattern temperature
   ([results](docs/v3/results/ablation-r-sampling-val100.md)) found no setting that beats the default.
+- **On-screen overlap:** G's sampler now pushes each head off earlier objects still on screen, which brings overlap
+  from 9.5% to 1.0% [human 2.8%] and removes the "object 3 under object 1" pattern
+  ([details](docs/v3/results/declutter-2026-11-29.md)). `--no-declutter` turns it off.
 
 Open items:
 
-- on-screen overlap and compressed jumps in G (in progress);
+- G geometry (in progress): spread and jump size below human, tighter doubles and triples, and the declutter's
+  star overshoot on dense high-star charts;
+- slider share below human (36% vs 43%);
 - realism-classifier and memorization metrics;
 - audio-intervention tests;
 - ablations (era conditioning, R scale or seed);

@@ -5,7 +5,7 @@ import torch
 
 from src.v3.data.audio import FRAME_MS
 from src.v3.infer.tempo import RedLineFit, drift_report, fit_red_lines
-from src.v3.models.placement import PlacementModel, project_playfield, sample as g_sample, to_pixels
+from src.v3.models.placement import PlacementModel, declutter, project_playfield, sample as g_sample, to_pixels
 from src.v3.models.rhythm import ATTRS, RhythmModel
 from src.v3.models.timing import TEMPO_BINS, TimingModel, tempo_bin
 
@@ -250,6 +250,55 @@ class PlacementTest(unittest.TestCase):
         seg = (pts[sl][:, 1:] - pts[sl][:, :-1]).norm(dim=-1).sum(-1)
         torch.testing.assert_close(seg, batch["length"][sl], rtol=1e-4, atol=1e-2)
         self.assertTrue(torch.allclose(hp[:, 3], hp[:, 2], atol=1e-3) or (batch["kind"][:, 2] == 2).any())
+
+    def _declutter_case(self, xy, times, stack=None, kind=None, ends=None, paths=None):
+        n = len(xy)
+        hp = torch.tensor([xy], dtype=torch.float32)
+        pts = hp[:, :, None, :].expand(1, n, 33, 2).clone() if paths is None else torch.tensor([paths], dtype=torch.float32)
+        t = torch.tensor([times], dtype=torch.float32)
+        batch = {"time_ms": t, "end_ms": torch.tensor([ends], dtype=torch.float32) if ends else t.clone(),
+                 "kind": torch.tensor([kind or [0] * n]), "stack": torch.tensor([stack or [0] * n]),
+                 "mask": torch.ones(1, n, dtype=torch.bool), "cs": torch.tensor([4.0]), "ar": torch.tensor([9.0])}
+        return declutter(hp, pts, batch)
+
+    def test_declutter_separates_an_object_from_an_earlier_one_on_screen(self):
+        sep = 2 * (54.4 - 4.48 * 4)                         # CS 4 -> circles touch at 72.96 px; AR 9 -> 600 ms preempt
+        xy = [[100, 100], [300, 100], [105, 100], [450, 300]]
+        hp, _, moved = self._declutter_case(xy, [0, 200, 400, 600])
+        self.assertGreaterEqual(float((hp[0, 2] - hp[0, 0]).norm()), sep - 1e-3)   # the i / i+2 overlap is gone
+        torch.testing.assert_close(hp[0, [0, 1, 3]], torch.tensor(xy, dtype=torch.float32)[[0, 1, 3]])
+        self.assertGreater(float(moved[0, 2]), 0.0)
+        hp, _, moved = self._declutter_case(xy, [0, 200, 700, 900])                  # object 0 has faded: no change
+        torch.testing.assert_close(hp[0], torch.tensor(xy, dtype=torch.float32))
+
+    def test_declutter_keeps_stacks_and_the_previous_object(self):
+        xy = [[100, 100], [100, 100], [110, 100], [300, 300], [300, 300]]          # double, a near note, a stacked pair
+        hp, _, moved = self._declutter_case(xy, [0, 100, 200, 400, 450], stack=[0, 1, 0, 0, 1])
+        torch.testing.assert_close(hp[0], torch.tensor(xy, dtype=torch.float32))
+        self.assertEqual(float(moved.sum()), 0.0)
+
+    def test_declutter_avoids_a_visible_slider_body(self):
+        body = [[100 + 6 * k, 100] for k in range(33)]                              # slider 0 runs to (292, 100)
+        paths = [body, [[400, 300]] * 33, [[200, 104]] * 33]
+        xy = [[100, 100], [400, 300], [200, 104]]
+        hp, pts, _ = self._declutter_case(xy, [0, 200, 400], kind=[1, 0, 0], ends=[500, 200, 400], paths=paths)
+        sep = 2 * (54.4 - 4.48 * 4)
+        dist = (torch.tensor(body, dtype=torch.float32)[::8] - hp[0, 2]).norm(dim=-1).min()
+        self.assertGreaterEqual(float(dist), sep - 1e-3)
+
+    def test_sample_with_times_declutters_without_breaking_constraints(self):
+        model = PlacementModel(d=64, depth=2, heads=4, frontend_width=32, cond_dim=32).eval()
+        batch = _placement_batch()
+        n = batch["kind"].shape[1]
+        batch["time_ms"] = (torch.arange(n, dtype=torch.float32) * 150.0)[None].expand(2, -1).contiguous()
+        batch["end_ms"] = batch["time_ms"] + torch.where(batch["kind"] > 0, 100.0, 0.0)
+        out = g_sample(model, batch, steps=6, generator=torch.Generator().manual_seed(0))
+        hp, pts = out["head_px"], out["path_px"]
+        live = batch["kind"] != 2
+        self.assertTrue(((hp[live] >= -1e-3) & (hp[live] <= torch.tensor([512.0, 384.0]) + 1e-3)).all())
+        sl = batch["kind"] == 1
+        seg = (pts[sl][:, 1:] - pts[sl][:, :-1]).norm(dim=-1).sum(-1)
+        torch.testing.assert_close(seg, batch["length"][sl], rtol=1e-4, atol=1e-2)
 
     def test_projection_moves_groups(self):
         hp = torch.tensor([[[600.0, 100.0], [620.0, 120.0]]])
