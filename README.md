@@ -9,7 +9,7 @@ charts:
 
 On 300 held-out charts, v3's rhythm style (snap divisors, rhythm patterns, density) is at human level, its
 fast-pattern recall matches how well two human mappers agree with each other, and it hits a requested star rating
-to within 0.06–0.13★ on average (two human charts for the same song differ by 0.28★).
+to within 0.06★ on average (two human charts for the same song differ by 0.28★).
 
 > Output is a **draft for human review**. osu!'s Ranking Criteria prohibit generated hit objects and timing in Ranked maps.
 
@@ -21,17 +21,14 @@ to within 0.06–0.13★ on average (two human charts for the same song differ b
 Every v3 variant gets the same budget of 16 candidates and the same selection rule (valid, then closest to
 target stars). Intervals are 95% song-grouped bootstrap. `human-other` scores a second human mapper's chart against the
 reference. Only 73 of the 300 charts have such a partner within 0.5★, so this row is a ceiling estimate on a
-subset. The v3 rows use the corrected rhythm sampler (see [Status](#status-and-next-steps)) and the same trained
-weights as before. Full table, including the pre-fix runs:
+subset. Both v3 rows use the current inference defaults (2026-11-30). Full table, including earlier runs:
 [docs/v3/results/val300.md](docs/v3/results/val300.md).
 
 | System | F1@10 ms | F1@25 ms | ≤¼-beat pair recall | Valid | Star MAE |
 |---|---|---|---|---|---|
 | human vs human (73 charts) | 0.707 [0.667, 0.742] | 0.732 [0.705, 0.759] | 0.516 [0.396, 0.628] | 1.000 | 0.275 |
-| **v3 full (T → R → G)** | **0.619** [0.598, 0.639] | **0.680** [0.667, 0.693] | **0.572** [0.529, 0.612] | **1.000** | **0.063** |
-| v3 full + G declutter (2026-11-29) | 0.617 [0.597, 0.637] | 0.679 [0.666, 0.692] | 0.559 [0.518, 0.597] | 1.000 | 0.132 |
-| v3, oracle grid (human red lines) | 0.685 [0.672, 0.697] | 0.685 [0.673, 0.697] | 0.569 [0.525, 0.609] | 1.000 | 0.069 |
-| v3 full, before the sampler fix | 0.571 [0.549, 0.592] | 0.632 [0.616, 0.647] | 0.506 [0.466, 0.541] | 1.000 | 0.127 |
+| **v3 full (T → R → G)** | **0.615** [0.592, 0.637] | **0.677** [0.663, 0.691] | **0.556** [0.511, 0.598] | **0.997** | **0.063** |
+| v3, oracle grid (human red lines) | 0.683 [0.669, 0.695] | 0.683 [0.669, 0.695] | 0.564 [0.521, 0.605] | 0.997 | 0.066 |
 
 Style: paired excess distance over the human reference on the same songs. 0 means human-level, lower is better.
 
@@ -39,29 +36,29 @@ Style: paired excess distance over the human reference on the same songs. 0 mean
 |---|---|---|
 | snap-divisor JS | 0.000 | 0.002 |
 | rhythm trigram JS | 0.000 | 0.005 |
-| spacing W1 | 0.025 | 0.058 |
-| turn-angle W1 | −0.020 | 0.050 |
-| stack-rate diff | 0.015 | −0.038 |
+| spacing W1 | 0.025 | 0.048 |
+| turn-angle W1 | −0.020 | 0.042 |
+| stack-rate diff | 0.015 | −0.046 |
 | slider curve-type JS | 0.000 | 0.008 |
-| slider length W1 (px) | 2.5 | −12.2 |
-| density W1 (objects/min) | 0.4 | −1.6 |
-| SV changes W1 (/min) | −0.1 | 4.0 |
+| slider length W1 (px) | 2.5 | −13.0 |
+| density W1 (objects/min) | 0.4 | −1.8 |
+| SV changes W1 (/min) | −0.1 | 3.8 |
 | new combo on downbeat diff | −0.02 | 0.06 |
-| object-kind mix JS | 0.001 | 0.001 |
-| sliders shorter than one circle radius (rate diff) | 0.006 | 0.013 |
-| jump size in circle radii W1 | −0.03 | 0.33 |
-| on-screen overlap rate W1 | −0.002 | 0.049 |
+| object-kind mix JS | 0.001 | 0.000 |
+| sliders shorter than one circle radius (rate diff) | 0.006 | 0.016 |
+| jump size in circle radii W1 | −0.03 | 0.28 |
+| on-screen overlap rate W1 | −0.002 | −0.001 |
 
-Structure, medians per map (human references on the same charts in brackets): v3 has 1.11× the human object
-count [human-other 1.09×], 35% sliders [43%], 6% of sliders shorter than one circle radius [3%], median jump
-3.2 circle radii [3.6], and 9.5% of objects overlapping an earlier object still on screen [2.8%].
+Structure, medians per map (second human mapper in brackets): v3 has 1.10× the human object count [1.09×],
+40% sliders [44%], 6% of sliders shorter than one circle radius [2%], median jump 3.3 circle radii [3.7],
+2.9% of objects overlapping an earlier object still on screen [3.1%], and 44% of doubles exactly stacked [41%].
 
 **Findings**
 
 - **Generating rhythm on a beat grid is what puts it at human level.** Every onset R emits sits on one of the 24
   slots of a beat, so snap divisors, rhythm trigrams, kind mix and density all match human charts, and fast
   patterns (doubles, triples, streams) are recalled as often as a second human mapper would.
-- **The learned timing stage costs little at 25 ms:** 0.685 → 0.680. At 10 ms it costs more (0.685 → 0.619),
+- **The learned timing stage costs little at 25 ms:** 0.683 → 0.677. At 10 ms it costs more (0.683 → 0.615),
   roughly the spread between human mappers' own offsets for the same song (onset-lag IQR 7 ms across human grids).
 - **Rejection sampling, not the model, gives sub-human star error.** The first candidate alone has a star MAE of
   0.23.
@@ -70,10 +67,9 @@ count [human-other 1.09×], 35% sliders [43%], 6% of sliders shorter than one ci
 - **The sampler matters as much as the weights.** Fixing the order in which R reveals tokens (same checkpoint)
   added 0.05 F1 and removed the 13% over-density.
 - **Placement overlap is fixed at sampling time.** Without retraining, G's declutter step brings on-screen overlap
-  from 9.5% to 1.0% [human 2.8%] at no F1 cost
-  ([details](docs/v3/results/declutter-2026-11-29.md)). It raised star error on 6–8★ charts (MAE
-  0.063 → 0.132), because it pulled doubles, triples and streams apart. The 2026-11-30 changes below keep those
-  shapes intact.
+  from 9.5% to the human level (2.9% vs 3.1%) at no F1 cost. Moving doubles, triples and streams as one shape
+  keeps their spacing human-like and the star error at 0.063
+  ([first version](docs/v3/results/declutter-2026-11-29.md), [current](docs/v3/results/geometry-2026-11-30.md)).
 
 ## Architecture
 
@@ -223,13 +219,16 @@ pulled apart. All of these are inference-time changes; the weights are unchanged
   masking), but its sampler drew too few sliders (0.41 on human onset patterns). A slider-logit offset of 0.4,
   chosen on 200 validation crops outside val300, brings that to 0.446 (true 0.442).
 - **New metric:** the harness reports how far apart doubles are (stacked, overlapping, apart).
-- A val300 run with all of these is the next table update.
+- **val300 with all of these** ([details](docs/v3/results/geometry-2026-11-30.md)): star MAE 0.132 → 0.063,
+  overlap 1.0% → 2.9% [human 3.1%], doubles stacked 39% → 44% [41%], ¼-beat jumps 1.47 → 1.16 radii [1.24],
+  slider share 0.36 → 0.40 [0.44], F1 unchanged.
 
 Open items:
 
+- one 8★ val300 chart has no valid candidate: its 800–3200 px sliders still leave the screen after export;
 - doubles style is less consistent within a map than a human's (humans tend to stack all near doubles or offset
   all of them);
-- on R's own onset patterns the slider share is still below human (0.39 vs 0.44);
+- slider share still below human (0.40 vs 0.44), lowest on some 4.5★ maps;
 - realism-classifier and memorization metrics;
 - audio-intervention tests;
 - ablations (era conditioning, R scale or seed);
