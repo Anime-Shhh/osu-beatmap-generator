@@ -5,7 +5,7 @@ set -euo pipefail
 label="${1:?label}"
 src="$(cd "$(dirname "$0")/../../.." && pwd)"
 project="${OSU_PROJECT_ROOT:-/scratch/$USER/osu_project}"
-digest="$(cd "$src" && find src/v3 src/v2 scripts/amarel tests/v3 -type f \( -name '*.py' -o -name '*.sh' -o -name '*.sbatch' \) -print0 \
+digest="$(cd "$src" && find src/v3 scripts/amarel tests/v3 -type f \( -name '*.py' -o -name '*.sh' -o -name '*.sbatch' \) -print0 \
           | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-10)"
 dest="$project/sources/v3-$label-$digest"
 if [[ ! -d "$dest" ]]; then

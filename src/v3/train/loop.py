@@ -11,7 +11,7 @@ Guarantees
   saves a checkpoint and, under Slurm, requeues the job so it resumes by itself.
 * A changed config/data/code binding refuses to resume (use a new run dir).
 * EMA updates once per *optimizer* step; DDP runs without find_unused_parameters
-  so a dead branch errors instead of silently never training (Dreamer's bug).
+  so a dead branch errors instead of silently never training.
 """
 from __future__ import annotations
 

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from src.v2.slider_path import slider_path
+from src.v3.data.slider_path import slider_path
 
 LINE_TOL = 1.0
 FIT_TOL = 1.5          # round-trip on 292 human charts: 2.5 px tolerance gave 98.9% of sliders <= 3 px

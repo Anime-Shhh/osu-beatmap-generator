@@ -7,8 +7,9 @@ charts:
 - **R** generates the rhythm on that grid with masked discrete diffusion.
 - **G** generates positions and slider shapes with rectified flow.
 
-On a 300-chart held-out set, v3 beats the public osu-dreamer checkpoint on onset F1, short-interval
-rhythm, star-rating control and most style distances. Its fast-pattern recall matches the human-vs-human level.
+On 300 held-out charts, v3's rhythm style (snap divisors, rhythm patterns, density) is at human level, its
+fast-pattern recall matches how well two human mappers agree with each other, and it hits a requested star rating
+to within 0.06–0.13★ on average (two human charts for the same song differ by 0.28★).
 
 > Output is a **draft for human review**. osu!'s Ranking Criteria prohibit generated hit objects and timing in Ranked maps.
 
@@ -17,8 +18,8 @@ rhythm, star-rating control and most style distances. Its fast-pattern recall ma
 ## Results (val300)
 
 300 held-out charts, one map per chart, each generated with that chart's own stars / AR / OD / CS / HP / era.
-Every system gets the same budget of 16 candidates and the same selection rule (valid, then closest to target
-stars). Intervals are 95% song-grouped bootstrap. `human-other` scores a second human mapper's chart against the
+Every v3 variant gets the same budget of 16 candidates and the same selection rule (valid, then closest to
+target stars). Intervals are 95% song-grouped bootstrap. `human-other` scores a second human mapper's chart against the
 reference. Only 73 of the 300 charts have such a partner within 0.5★, so this row is a ceiling estimate on a
 subset. The v3 rows use the corrected rhythm sampler (see [Status](#status-and-next-steps)) and the same trained
 weights as before. Full table, including the pre-fix runs:
@@ -28,31 +29,28 @@ weights as before. Full table, including the pre-fix runs:
 |---|---|---|---|---|---|
 | human vs human (73 charts) | 0.707 [0.667, 0.742] | 0.732 [0.705, 0.759] | 0.516 [0.396, 0.628] | 1.000 | 0.275 |
 | **v3 full (T → R → G)** | **0.619** [0.598, 0.639] | **0.680** [0.667, 0.693] | **0.572** [0.529, 0.612] | **1.000** | **0.063** |
-| v3 full + G declutter (current default) | 0.617 [0.597, 0.637] | 0.679 [0.666, 0.692] | 0.559 [0.518, 0.597] | 1.000 | 0.132 |
+| v3 full + G declutter (2026-11-29) | 0.617 [0.597, 0.637] | 0.679 [0.666, 0.692] | 0.559 [0.518, 0.597] | 1.000 | 0.132 |
 | v3, oracle grid (human red lines) | 0.685 [0.672, 0.697] | 0.685 [0.673, 0.697] | 0.569 [0.525, 0.609] | 1.000 | 0.069 |
 | v3 full, before the sampler fix | 0.571 [0.549, 0.592] | 0.632 [0.616, 0.647] | 0.506 [0.466, 0.541] | 1.000 | 0.127 |
-| osu-dreamer v8 (public checkpoint) | 0.484 [0.464, 0.503] | 0.615 [0.599, 0.629] | 0.340 [0.287, 0.393] | 0.997 | 0.300 |
-| osu-dreamer v8, fine-tuned on our pilot set | 0.482 [0.461, 0.501] | 0.617 [0.601, 0.631] | 0.325 [0.272, 0.381] | 0.997 | 0.276 |
-| osu-dreamer, trained from scratch on our pilot set | 0.268 [0.242, 0.293] | 0.346 [0.314, 0.375] | 0.025 [0.014, 0.037] | 0.637 | 0.198 |
 
 Style: paired excess distance over the human reference on the same songs. 0 means human-level, lower is better.
 
-| Metric | human-other | v3 full | osu-dreamer v8 |
-|---|---|---|---|
-| snap-divisor JS | 0.000 | **0.002** | 0.434 |
-| rhythm trigram JS | 0.000 | **0.005** | 0.457 |
-| spacing W1 | 0.025 | **0.058** | 0.146 |
-| turn-angle W1 | −0.020 | **0.050** | 0.068 |
-| stack-rate diff | 0.015 | **−0.038** | 0.153 |
-| slider curve-type JS | 0.000 | **0.008** | 0.116 |
-| slider length W1 (px) | 2.5 | **−12.2** | 23.3 |
-| density W1 (objects/min) | 0.4 | **−1.6** | −3.0 |
-| SV changes W1 (/min) | −0.1 | **4.0** | 67.0 |
-| new combo on downbeat diff | −0.02 | **0.06** | 0.56 |
-| object-kind mix JS | 0.001 | **0.001** | 0.000 |
-| sliders shorter than one circle radius (rate diff) | 0.006 | **0.013** | 0.144 |
-| jump size in circle radii W1 | −0.03 | **0.33** | 0.97 |
-| on-screen overlap rate W1 | −0.002 | **0.049** | 0.096 |
+| Metric | human-other | v3 full |
+|---|---|---|
+| snap-divisor JS | 0.000 | 0.002 |
+| rhythm trigram JS | 0.000 | 0.005 |
+| spacing W1 | 0.025 | 0.058 |
+| turn-angle W1 | −0.020 | 0.050 |
+| stack-rate diff | 0.015 | −0.038 |
+| slider curve-type JS | 0.000 | 0.008 |
+| slider length W1 (px) | 2.5 | −12.2 |
+| density W1 (objects/min) | 0.4 | −1.6 |
+| SV changes W1 (/min) | −0.1 | 4.0 |
+| new combo on downbeat diff | −0.02 | 0.06 |
+| object-kind mix JS | 0.001 | 0.001 |
+| sliders shorter than one circle radius (rate diff) | 0.006 | 0.013 |
+| jump size in circle radii W1 | −0.03 | 0.33 |
+| on-screen overlap rate W1 | −0.002 | 0.049 |
 
 Structure, medians per map (human references on the same charts in brackets): v3 has 1.11× the human object
 count [human-other 1.09×], 35% sliders [43%], 6% of sliders shorter than one circle radius [3%], median jump
@@ -60,9 +58,9 @@ count [human-other 1.09×], 35% sliders [43%], 6% of sliders shorter than one ci
 
 **Findings**
 
-- **Grid-native rhythm is the main advantage.** osu-dreamer emits continuous-time signals, which never snap to
-  the divisors mappers use. v3 is at human level on snap distribution, rhythm trigrams, kind mix and density, and
-  its fast-pattern recall matches the human-vs-human level.
+- **Generating rhythm on a beat grid is what puts it at human level.** Every onset R emits sits on one of the 24
+  slots of a beat, so snap divisors, rhythm trigrams, kind mix and density all match human charts, and fast
+  patterns (doubles, triples, streams) are recalled as often as a second human mapper would.
 - **The learned timing stage costs little at 25 ms:** 0.685 → 0.680. At 10 ms it costs more (0.685 → 0.619),
   roughly the spread between human mappers' own offsets for the same song (onset-lag IQR 7 ms across human grids).
 - **Rejection sampling, not the model, gives sub-human star error.** The first candidate alone has a star MAE of
@@ -74,9 +72,8 @@ count [human-other 1.09×], 35% sliders [43%], 6% of sliders shorter than one ci
 - **Placement overlap is fixed at sampling time.** Without retraining, G's declutter step brings on-screen overlap
   from 9.5% to 1.0% [human 2.8%] at no F1 cost
   ([details](docs/v3/results/declutter-2026-11-29.md)). It raised star error on 6–8★ charts (MAE
-  0.063 → 0.132). Jumps are still about 10% shorter than human and maps sit closer to the centre.
-- **The osu-dreamer v8 comparison has a caveat:** v8's pretraining set is unknown and may overlap val300, which
-  would only favour it.
+  0.063 → 0.132), because it pulled doubles, triples and streams apart. The 2026-11-30 changes below keep those
+  shapes intact.
 
 ## Architecture
 
@@ -171,6 +168,7 @@ python -m src.v3.train.run rhythm --run-dir runs/v3-rhythm-base --data $V3_DATA_
 python -m pytest tests/v3
 ```
 
+The trained checkpoints are not published yet, so the inference command needs access to them.
 Inference needs about 3.5 GB of GPU memory and takes 10–45 s per song on an L40S. It also runs on CPU, much
 more slowly. The Slurm drivers in [scripts/amarel/v3](scripts/amarel/v3) cover Phase 0, training
 (`submit_training.sh`), evaluation (`submit_eval.sh`) and progress (`status.sh`).
@@ -183,9 +181,12 @@ more slowly. The Slurm drivers in [scripts/amarel/v3](scripts/amarel/v3) cover P
 | `src/v3/models` | `timing.py`, `rhythm.py`, `placement.py`, shared `blocks.py` |
 | `src/v3/train` | trainer (`loop.py`), per-stage data and losses, pre-flight sweep |
 | `src/v3/infer` | tempo fit, legalizer, export, end-to-end pipeline |
-| `src/v3/eval` | val300 harness, osu-dreamer adapter, metrics, song-grouped bootstrap |
+| `src/v3/eval` | val300 harness, metrics, song-grouped bootstrap |
 | `docs/v3` | architecture figure and evaluation results |
-| `docs/legacy` | v1/v2 history ([README-v2](docs/legacy/README-v2.md)) |
+| `scripts/amarel/v3` | Slurm drivers for data, training, evaluation |
+
+Earlier designs (v1, v2) and their experiments are kept on the
+[`legacy-pre-v3`](https://github.com/Anime-Shhh/osu-beatmap-generator/tree/legacy-pre-v3) branch.
 
 ## Status and next steps
 
@@ -208,12 +209,33 @@ one circle radius.
   from 9.5% to 1.0% [human 2.8%] and removes the "object 3 under object 1" pattern
   ([details](docs/v3/results/declutter-2026-11-29.md)). `--no-declutter` turns it off.
 
+**Geometry and object mix (2026-11-30).** Play-testing showed maps packed toward the centre and doubles/triples
+pulled apart. All of these are inference-time changes; the weights are unchanged.
+- **Era conditioning:** inference defaulted to an era bucket the models were never trained on, which compressed
+  maps toward the centre. It now defaults to the newest trained bucket. Mean distance from the playfield centre
+  on test songs went from 112–132 px to 140–168 px (human charts for one of those songs: 143–167 px).
+- **Bursts move as one shape:** the declutter step now treats compact doubles, triples and streams (≤ ¼ beat
+  apart and within one circle of each other) as rigid groups, so it no longer pushes their notes apart. Doubles
+  that land within a quarter radius of a stack snap to an exact stack.
+- **Long sliders fold:** slider bodies too long for the screen are mirrored at the edges with their length
+  kept, so timing is unchanged. This targets the one val300 chart that had no valid candidate.
+- **Slider share:** R's kind probabilities are calibrated (0.450 predicted vs 0.451 true under training-style
+  masking), but its sampler drew too few sliders (0.41 on human onset patterns). A slider-logit offset of 0.4,
+  chosen on 200 validation crops outside val300, brings that to 0.446 (true 0.442).
+- **New metric:** the harness reports how far apart doubles are (stacked, overlapping, apart).
+- A val300 run with all of these is the next table update.
+
 Open items:
 
-- G geometry (in progress): spread and jump size below human, tighter doubles and triples, and the declutter's
-  star overshoot on dense high-star charts;
-- slider share below human (36% vs 43%);
+- doubles style is less consistent within a map than a human's (humans tend to stack all near doubles or offset
+  all of them);
+- on R's own onset patterns the slider share is still below human (0.39 vs 0.44);
 - realism-classifier and memorization metrics;
 - audio-intervention tests;
 - ablations (era conditioning, R scale or seed);
 - the one-time held-out test-set run with a blind A/B.
+
+## License
+
+The code is released under the [MIT License](LICENSE). Copies and substantial portions must keep the copyright
+notice. Trained weights, training data and audio are not part of this repository.

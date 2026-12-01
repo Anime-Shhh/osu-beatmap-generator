@@ -6,9 +6,7 @@ additional two pixels. This is not an implementation of stacking or hit rules.
 """
 from __future__ import annotations
 import math
-from dataclasses import replace
 import numpy as np
-from .events import EventKind
 
 
 def _bezier(points, depth=0):
@@ -100,32 +98,3 @@ def slider_path(head, controls, curve_type, length):
         direction=(path[-1]-path[-2])/(distances[-1]-distances[-2])
         path=np.concatenate((path,(path[-1]+direction*(length-distances[-1]))[None]))
     return path
-
-
-def circle_radius(cs):
-    return 54.4-4.48*float(cs)
-
-
-def event_path(event):
-    if event.kind != EventKind.SLIDER:
-        return np.rint([[event.x,event.y]])
-    return slider_path((event.x,event.y),event.control_points,event.curve_type,event.slider_length)
-
-
-def fit_event_to_playfield(event, cs):
-    """Translate entire curves without changing timing, length, repeats or shape.
-
-    An oversized shape is rejected instead of clipping its anchors or quietly
-    replacing it with a straight slider. Integer translations survive export.
-    """
-    if event.kind==EventKind.SPINNER:
-        return event
-    path=event_path(event)
-    margin=circle_radius(cs)+2.
-    low=path.min(axis=0); high=path.max(axis=0)
-    minimum=np.ceil(margin-low); maximum=np.floor(np.array([512.,384.])-margin-high)
-    if (minimum>maximum).any():
-        raise ValueError('rendered slider cannot fit inside playfield without changing its shape')
-    shift=np.clip(np.zeros(2),minimum,maximum)
-    return replace(event,x=round(event.x)+float(shift[0]),y=round(event.y)+float(shift[1]),
-                   control_points=tuple((round(x)+float(shift[0]),round(y)+float(shift[1])) for x,y in event.control_points))

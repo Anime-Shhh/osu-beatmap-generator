@@ -2,7 +2,7 @@
 
 Unit conventions
 * A *beat token* is one beat of the active red line. The beat counter restarts
-  at every red line (fixing src/v2/timing.py, which kept counting across them).
+  at every red line (the v2 timing code kept counting across them).
 * When the next red line arrives mid-beat, the last beat before it is *partial*:
   ``frac < 1`` and only slots inside it are valid.
 * Within a beat, positions use 48 ticks. The 24 *slots* used by the rhythm model

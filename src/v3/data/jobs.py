@@ -39,7 +39,7 @@ def code_sha(*rel: str) -> str:
     return io.sha256_json({f: io.sha256_file(REPO / f) for f in files})
 
 
-CHART_CODE = ("src/v3/data/osu.py", "src/v3/data/grid.py", "src/v3/data/charts.py", "src/v2/slider_path.py")
+CHART_CODE = ("src/v3/data/osu.py", "src/v3/data/grid.py", "src/v3/data/charts.py", "src/v3/data/slider_path.py")
 AUDIO_CODE = ("src/v3/data/audio.py",)
 
 

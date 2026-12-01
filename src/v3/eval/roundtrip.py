@@ -12,7 +12,7 @@ import random
 
 import numpy as np
 
-from src.v2.slider_path import slider_path
+from src.v3.data.slider_path import slider_path
 from src.v3.data.charts import HEADINGS, convert_chart, headings_from_path
 from src.v3.data.osu import CIRCLE, SLIDER, SPINNER, RedLine, parse_chart
 from src.v3.infer.export import Placed, _resample, write_osu

@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from src.v2.slider_path import slider_path
+from src.v3.data.slider_path import slider_path
 
 from .grid import TICKS, GridError, build_grid, locate
 from .osu import CIRCLE, SLIDER, SPINNER, Chart, ChartError, parse_chart

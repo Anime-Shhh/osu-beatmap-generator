@@ -1,15 +1,6 @@
-torch>=2.2.0
-torchaudio>=2.2.0
-torchcodec
-transformers>=4.36.0
-datasets>=2.16.0
-librosa>=0.10.1
-wandb>=0.16.0
-tensorboard>=2.15.0
-soundfile>=0.12.1
-numpy>=1.26.0,<2.0
-webdataset>=0.2.86
-tokenizers>=0.15.0
-nltk>=3.8.1
-shapely>=2.0.2
-rosu-pp-py==4.0.2
+# v3 inference, training and evaluation. Audio is decoded with ffmpeg, which must be on PATH (or set OSU_FFMPEG).
+torch>=2.2
+numpy
+librosa>=0.10
+rosu-pp-py==4.0.2   # star ratings; pinned so star targets match the evaluation
+pytest              # tests only

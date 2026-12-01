@@ -11,16 +11,16 @@ None of the Phase 4 metrics measures kind mix, slider size or on-screen overlap,
 
 Medians over the 300 val300 charts; the Loser column is the 5.30★ map.
 
-| | human | v3 full | v3 oracle grid | osu-dreamer v8 | Loser |
-|---|---|---|---|---|---|
-| slider share of objects | **0.50** | **0.95** | 0.95 | 0.48 | 0.92 |
-| sliders shorter than one circle radius | 0.2% | **28%** | 28% | 10% | 28% |
-| median slider length (px) | 90 | 50 | 50 | 69 | 68 |
-| objects per map | 414 | 574 | 569 | 455 | 754 |
-| head distance, stacks excluded (px) | 132 | 115 | 115 | 110 | 136 |
-| mean distance from playfield centre (px) | 155 | 147 | 147 | 130 | 123 |
-| visible overlap | 2.8% | **9.4%** | 8.4% | 13% | 16% |
-| i / i+2 overlap, i+1 apart | 0.0% | 1.0% | 1.0% | 1.5% | 4.1% |
+| | human | v3 full | v3 oracle grid | Loser |
+|---|---|---|---|---|
+| slider share of objects | **0.50** | **0.95** | 0.95 | 0.92 |
+| sliders shorter than one circle radius | 0.2% | **28%** | 28% | 28% |
+| median slider length (px) | 90 | 50 | 50 | 68 |
+| objects per map | 414 | 574 | 569 | 754 |
+| head distance, stacks excluded (px) | 132 | 115 | 115 | 136 |
+| mean distance from playfield centre (px) | 155 | 147 | 147 | 123 |
+| visible overlap | 2.8% | **9.4%** | 8.4% | 16% |
+| i / i+2 overlap, i+1 apart | 0.0% | 1.0% | 1.0% | 4.1% |
 
 Paired by chart:
 - v3 full has a higher slider share than the human chart on 100% of charts.
@@ -59,18 +59,18 @@ The oracle-grid spacing W1 was worse than v3 full's (0.24 vs 0.10) with a skewed
 
 Same checkpoints, val300 regenerated with the corrected sampler and the onset-gap rule.
 
-| | human | v3 full before | v3 full after | osu-dreamer v8 |
-|---|---|---|---|---|
-| F1@25 ms | — | 0.632 | **0.680** | 0.615 |
-| F1@10 ms | — | 0.571 | **0.619** | 0.484 |
-| ≤¼-beat pair recall | 0.516 (human vs human) | 0.506 | **0.572** | 0.340 |
-| star MAE | — | 0.127 | **0.063** | 0.300 |
-| objects / human chart | 1.09 (human vs human) | 1.47 | **1.11** | 1.14 |
-| slider share | 0.43 | 0.93 | **0.35** | 0.41 |
-| sliders shorter than one radius | 2.7% | 29% | **5.9%** | 19% |
-| maps with a gap under 30 ms | 0% | 4% | **0%** | 0% |
-| visible overlap (median) | 2.8% | 9.4% | 9.5% | 13% |
-| median jump (circle radii) | 3.61 | 3.12 | 3.23 | 2.75 |
+| | human | v3 full before | v3 full after |
+|---|---|---|---|
+| F1@25 ms | — | 0.632 | **0.680** |
+| F1@10 ms | — | 0.571 | **0.619** |
+| ≤¼-beat pair recall | 0.516 (human vs human) | 0.506 | **0.572** |
+| star MAE | — | 0.127 | **0.063** |
+| objects / human chart | 1.09 (human vs human) | 1.47 | **1.11** |
+| slider share | 0.43 | 0.93 | **0.35** |
+| sliders shorter than one radius | 2.7% | 29% | **5.9%** |
+| maps with a gap under 30 ms | 0% | 4% | **0%** |
+| visible overlap (median) | 2.8% | 9.4% | 9.5% |
+| median jump (circle radii) | 3.61 | 3.12 | 3.23 |
 
 **What's left.** The slider flood, the over-density and the duplicate onsets are gone. On-screen overlap and
 compressed jumps are not: they belong to placement (G), not rhythm.
