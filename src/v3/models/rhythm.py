@@ -97,7 +97,8 @@ class RhythmModel(nn.Module):
     # ------------------------------------------------------------- sampling
     @torch.no_grad()
     def sample(self, batch, steps: int = 48, cfg: float = 1.5, temperature: float = 1.0,
-               generator: torch.Generator | None = None, pattern_temperature: float | None = None):
+               generator: torch.Generator | None = None, pattern_temperature: float | None = None,
+               slider_bias: float = 0.0):
         """Masked-diffusion sampling that only shows the network states the training data can produce.
 
         In training targets a circle's ``dur`` / ``spans`` and the SV of a beat without a slider are N/A, so a
@@ -109,6 +110,10 @@ class RhythmModel(nn.Module):
         Circles get N/A dur and spans, spinners N/A spans, and beats without a slider N/A SV. ``dur`` is drawn
         from the slider classes for a slider and from the spinner lengths for a spinner. A dependent attribute
         waits for a step whose forward pass already saw its parent; a final pass resolves whatever is left.
+
+        ``slider_bias`` is added to the slider logit of ``kind`` when kinds are drawn. The network is calibrated
+        under training corruption (mean P(slider) 0.450 vs 0.451 true on held-out crops), but from its own samples
+        it draws fewer sliders than humans place (0.41 on human patterns, 0.37 on its own), so inference shifts it.
         """
         dev = batch["mask"].device
         b, l = batch["mask"].shape
@@ -165,7 +170,10 @@ class RhythmModel(nn.Module):
                 put(j, known[..., None] & ~exists & a_masked[..., j], torch.full_like(state["attrs"][..., j], self.na_id(name)))
             # 2. kind, new combo, stack
             for j in (KIND, NC, STACK):
-                put(j, exists & a_masked[..., j] & (coin((b, l, K), reveal) | force), draw(out[ATTRS[j]]))
+                logits = out[ATTRS[j]]
+                if j == KIND and slider_bias:
+                    logits = logits.float() + logits.new_tensor([0.0, slider_bias, 0.0], dtype=torch.float32)
+                put(j, exists & a_masked[..., j] & (coin((b, l, K), reveal) | force), draw(logits))
             # 3. dur / spans, given a kind the network has already seen
             seen = exists_was & kind_seen
             slider, spinner, circle = seen & (kind_was == 1), seen & (kind_was == 2), seen & (kind_was == 0)

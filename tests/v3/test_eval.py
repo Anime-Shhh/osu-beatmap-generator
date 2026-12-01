@@ -71,6 +71,20 @@ def _osu(objects: str) -> str:
 
 
 class StructureMetricsTest(unittest.TestCase):
+    def test_doubles_are_classed_by_head_distance(self):
+        from src.v3.eval.metrics import _share
+        objs = "\n".join([                                   # isolated 1/4-beat pairs (125 ms at 120 BPM)
+            "100,100,0,1,0,0:0:0:0:", "100,100,125,1,0,0:0:0:0:",          # an exact stack
+            "300,100,1000,1,0,0:0:0:0:", "336,100,1125,1,0,0:0:0:0:",      # about one radius apart
+            "100,300,2000,1,0,0:0:0:0:", "210,300,2125,1,0,0:0:0:0:",      # three radii apart
+            "400,200,3000,1,0,0:0:0:0:"])
+        d = map_distributions(summarize_chart(_osu(objs)))["doubles"]
+        self.assertEqual(d, [0, 2, 3])
+        st = summary_stats(pooled([map_distributions(summarize_chart(_osu(objs)))]))
+        self.assertAlmostEqual(st["doubles_stacked"], 1 / 3)
+        self.assertAlmostEqual(st["doubles_overlapping"], 1 / 3)
+        self.assertTrue(np.isnan(_share([], 0)))
+
     def test_radius_and_preempt(self):
         self.assertAlmostEqual(circle_radius(4), 36.48)
         self.assertAlmostEqual(preempt_ms(5), 1200.0)

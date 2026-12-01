@@ -4,6 +4,7 @@
 # Usage: submit_eval.sh [AFTER_JOBIDS]   (colon-separated, e.g. the T:R:G training job ids)
 #   V3_EVAL_SUFFIX=-fix   name the systems v3-oracle-fix, ... (a new name for new inference code)
 #   V3_EVAL_HUMANG=0      skip the human-only-placement (G0) oracle system
+#   V3_EVAL_RESCORE="sys ..."  also rescore existing systems (after a metrics change)
 set -euo pipefail
 after="${1:-}"
 repo="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -20,5 +21,6 @@ if [[ "${V3_EVAL_HUMANG:-1}" != 0 ]]; then
   h=$(sbatch --parsable "${dep[@]}" scripts/amarel/v3/eval_generate.sbatch "v3-oracle-humanG$x" "$R" "$G0")
   jobs="$jobs:$h"; systems+=("v3-oracle-humanG$x" "v3-oracle-humanG$x-raw")
 fi
-s=$(sbatch --parsable --dependency="afterok:$jobs" scripts/amarel/v3/eval_score.sbatch "${systems[@]}")
+read -r -a extra <<< "${V3_EVAL_RESCORE:-}"
+s=$(sbatch --parsable --dependency="afterok:$jobs" scripts/amarel/v3/eval_score.sbatch "${systems[@]}" ${extra[@]+"${extra[@]}"})
 echo "snapshot=$snap oracle=$o oracle_humanG=$h full=$f score=$s"

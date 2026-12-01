@@ -1,6 +1,6 @@
 """Phase 1 evaluation harness. Generation and scoring are decoupled, so every system is scored identically.
 
-    evals/<set>/<system>/<chart_sha>.osu    one map per eval chart (v3 modes, Dreamer baselines, human ceiling)
+    evals/<set>/<system>/<chart_sha>.osu    one map per eval chart (v3 modes and the human ceiling)
     evals/<set>/<system>/<chart_sha>.json   sidecar, written last: {"offset_ms": shift into audio time, ...}
                                             {"error": ...} = the system failed on this chart (scored as a failure)
                                             {"na": ...}    = not applicable (e.g. no second human chart), excluded
@@ -128,7 +128,8 @@ def select_best(candidates: list[dict], stars: float) -> dict | None:
 
 def run_generate(root: Path, set_name: str, system: str, rhythm_run: Path, placement_run: Path,
                  timing_run: Path | None, shard: int, shards: int, n_rhythm: int, n_place: int, seed: int,
-                 cfg: float, pattern_temperature: float | None = None, declutter: bool = True) -> None:
+                 cfg: float, pattern_temperature: float | None = None, declutter: bool = True,
+                 slider_bias: float | None = None) -> None:
     """GPU job: one map per eval chart with the chart's own conditioning. Resumes per chart."""
     import torch
     from src.v3.data.osu import RedLine
@@ -140,6 +141,8 @@ def run_generate(root: Path, set_name: str, system: str, rhythm_run: Path, place
                         for k, v in (("timing", timing_run), ("rhythm", rhythm_run), ("placement", placement_run))}}
     if pattern_temperature is not None:
         binding["pattern_temperature"] = pattern_temperature
+    from src.v3.infer.pipeline import SLIDER_BIAS
+    binding["slider_bias"] = SLIDER_BIAS if slider_bias is None else slider_bias
     binding["g_declutter"] = declutter
     out, raw_out = prepare_system(root, set_name, system, binding)
     status = root / "evals" / set_name / "status" / f"generate-{system}-{shard:03d}.json"
@@ -168,7 +171,7 @@ def run_generate(root: Path, set_name: str, system: str, rhythm_run: Path, place
                                       n_rhythm=n_rhythm, n_place=n_place,
                                       seed=seed * 1_000_003 + int(sha[:8], 16) % (1 << 30), cfg=cfg,
                                       pattern_temperature=pattern_temperature, declutter=declutter,
-                                      title=sha[:12], artist="eval")
+                                      slider_bias=binding["slider_bias"], title=sha[:12], artist="eval")
             best, raw = res["best"], (res["candidates"][0] if res["candidates"] else None)
             record = {"cond": res["cond"], "red_lines": [[l.time_ms, l.beat_ms, l.meter] for l in res["lines"]],
                       "candidates": [strip_text(c) for c in res["candidates"]]}
@@ -451,7 +454,8 @@ def _structure_table(summaries: list[dict]) -> list[str]:
     cols = [("slider_share", "slider share", 2), ("short_slider_rate", "sliders < 1 radius", 3),
             ("slider_beats_median", "slider beats (median)", 2), ("jump_r_median", "jump in radii (median)", 2),
             ("spread_median", "spread from centre px", 0), ("visible_overlap_median", "visible overlap", 3),
-            ("skip_overlap_median", "i/i+2 overlap", 3), ("maps_with_gap_under_30ms", "maps with a <30 ms gap", 3)]
+            ("skip_overlap_median", "i/i+2 overlap", 3), ("maps_with_gap_under_30ms", "maps with a <30 ms gap", 3),
+            ("doubles_stacked", "doubles stacked", 2), ("doubles_overlapping", "doubles 0.25-2 radii apart", 2)]
     with_d = [s for s in summaries if "system_stats" in s.get("distribution", {})]
     if not with_d:
         return []
@@ -487,6 +491,7 @@ def main(argv=None):
     p.add_argument("--cfg", type=float, default=1.5)
     p.add_argument("--pattern-temperature", type=float, default=None)
     p.add_argument("--no-declutter", action="store_true")
+    p.add_argument("--slider-bias", type=float, default=None)
     p.add_argument("--allow-missing", action="store_true")
     a = p.parse_args(argv)
     root = _root(a.data)
@@ -494,7 +499,7 @@ def main(argv=None):
         nr, ng = (int(x) for x in a.candidates.split("x"))
         run_generate(root, a.set, a.system, Path(a.rhythm_run), Path(a.placement_run),
                      Path(a.timing_run) if a.timing_run else None, array_task(a.shard), a.shards, nr, ng, a.seed, a.cfg,
-                     a.pattern_temperature, not a.no_declutter)
+                     a.pattern_temperature, not a.no_declutter, a.slider_bias)
     elif a.command == "ceiling":
         run_ceiling(root, a.set)
     elif a.command == "score":

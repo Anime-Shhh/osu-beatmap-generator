@@ -251,7 +251,7 @@ class PlacementTest(unittest.TestCase):
         torch.testing.assert_close(seg, batch["length"][sl], rtol=1e-4, atol=1e-2)
         self.assertTrue(torch.allclose(hp[:, 3], hp[:, 2], atol=1e-3) or (batch["kind"][:, 2] == 2).any())
 
-    def _declutter_case(self, xy, times, stack=None, kind=None, ends=None, paths=None):
+    def _declutter_case(self, xy, times, stack=None, kind=None, ends=None, paths=None, beat_ms=None):
         n = len(xy)
         hp = torch.tensor([xy], dtype=torch.float32)
         pts = hp[:, :, None, :].expand(1, n, 33, 2).clone() if paths is None else torch.tensor([paths], dtype=torch.float32)
@@ -259,7 +259,44 @@ class PlacementTest(unittest.TestCase):
         batch = {"time_ms": t, "end_ms": torch.tensor([ends], dtype=torch.float32) if ends else t.clone(),
                  "kind": torch.tensor([kind or [0] * n]), "stack": torch.tensor([stack or [0] * n]),
                  "mask": torch.ones(1, n, dtype=torch.bool), "cs": torch.tensor([4.0]), "ar": torch.tensor([9.0])}
+        if beat_ms is not None:
+            batch["beat_ms"] = torch.full((1, n), float(beat_ms))
         return declutter(hp, pts, batch)
+
+    def test_declutter_moves_a_burst_as_one_shape(self):
+        sep = 2 * (54.4 - 4.48 * 4)
+        xy = [[100, 100], [300, 100], [110, 100], [140, 100]]                       # objects 2-3: a double at 1/4
+        hp, _, moved = self._declutter_case(xy, [0, 200, 400, 500], beat_ms=400)
+        torch.testing.assert_close(hp[0, 3] - hp[0, 2], torch.tensor([30.0, 0.0]))    # the double keeps its shape
+        self.assertGreaterEqual(float((hp[0, 2:] - hp[0, 0]).norm(dim=-1).min()), sep - 1e-3)
+        torch.testing.assert_close(hp[0, :2], torch.tensor(xy[:2], dtype=torch.float32))
+        self.assertAlmostEqual(float(moved[0, 2]), float(moved[0, 3]))
+
+    def test_declutter_leaves_a_burst_shape_alone(self):
+        xy = [[100, 100], [140, 100], [140, 140], [100, 140]]                       # a 1/4 stream curling back
+        hp, _, moved = self._declutter_case(xy, [0, 100, 200, 300], beat_ms=400)
+        torch.testing.assert_close(hp[0], torch.tensor(xy, dtype=torch.float32))
+        self.assertEqual(float(moved.sum()), 0.0)
+        hp, _, moved = self._declutter_case(xy, [0, 200, 400, 600], beat_ms=400)  # same shape at 1/2: not a burst
+        self.assertGreater(float(moved.sum()), 0.0)
+        xy = [[100, 100], [300, 100], [110, 100], [400, 100]]                       # a 1/4 jump: separate objects
+        hp, _, moved = self._declutter_case(xy, [0, 200, 400, 500], beat_ms=400)
+        torch.testing.assert_close(hp[0, 3], torch.tensor([400.0, 100.0]))
+        self.assertGreater(float(moved[0, 2]), 0.0)
+
+    def test_near_stacks_in_a_burst_snap_exact(self):
+        from src.v3.models.placement import snap_near_stacks
+        xy = [[100, 100], [104, 100], [300, 300], [304, 300], [400, 100], [430, 100]]
+        hp = torch.tensor([xy], dtype=torch.float32)
+        pts = hp[:, :, None, :].expand(1, 6, 33, 2).clone()
+        t = torch.tensor([[0, 100, 1000, 1400, 2000, 2100]], dtype=torch.float32)
+        batch = {"time_ms": t, "beat_ms": torch.full((1, 6), 400.0), "kind": torch.zeros(1, 6, dtype=torch.long),
+                 "spans": torch.ones(1, 6, dtype=torch.long), "mask": torch.ones(1, 6, dtype=torch.bool),
+                 "cs": torch.tensor([4.0])}
+        out, out_pts = snap_near_stacks(hp, pts, batch)
+        torch.testing.assert_close(out[0, 1], out[0, 0])                    # 4 px off at 1/4: an exact stack now
+        torch.testing.assert_close(out[0, 2:], hp[0, 2:])                   # 1 beat apart / 30 px apart: untouched
+        torch.testing.assert_close(out_pts[0, 1, 0], out[0, 1])
 
     def test_declutter_separates_an_object_from_an_earlier_one_on_screen(self):
         sep = 2 * (54.4 - 4.48 * 4)                         # CS 4 -> circles touch at 72.96 px; AR 9 -> 600 ms preempt
@@ -300,6 +337,20 @@ class PlacementTest(unittest.TestCase):
         seg = (pts[sl][:, 1:] - pts[sl][:, :-1]).norm(dim=-1).sum(-1)
         torch.testing.assert_close(seg, batch["length"][sl], rtol=1e-4, atol=1e-2)
 
+    def test_projection_folds_a_slider_too_long_for_the_screen(self):
+        from src.v3.models.placement import BODY_HI, BODY_LO
+        steps = torch.tensor([[60.0, 0.0]]).expand(32, 2)                         # a straight 1,920 px slider
+        head = torch.tensor([100.0, 200.0])
+        pts = torch.cat([head[None], head + steps.cumsum(0)])[None, None]
+        hp = head[None, None].clone()
+        out_hp, out_pts, _ = project_playfield(hp, pts, torch.ones(1, 1, dtype=torch.long),
+                                               torch.ones(1, 1, dtype=torch.long), torch.ones(1, 1, dtype=torch.bool))
+        body = out_pts[0, 0]
+        self.assertTrue(((body >= torch.tensor(BODY_LO) - 1e-3) & (body <= torch.tensor(BODY_HI) + 1e-3)).all())
+        seg = (body[1:] - body[:-1]).norm(dim=-1)
+        torch.testing.assert_close(seg, torch.full((32,), 60.0))                  # same length: same timing
+        torch.testing.assert_close(out_hp[0, 0], body[0])
+
     def test_projection_moves_groups(self):
         hp = torch.tensor([[[600.0, 100.0], [620.0, 120.0]]])
         pts = hp[:, :, None, :].expand(1, 2, 33, 2).clone()
@@ -339,5 +390,16 @@ class TimingModelTest(unittest.TestCase):
         self.assertAlmostEqual(float(tp.sum()), 1.0, places=4)
 
 
+class EraTest(unittest.TestCase):
+    def test_era_defaults_to_the_newest_trained_bucket(self):
+        from src.v3.infer.pipeline import resolve_era
+        meta = {"era_cuts_set_id": [1.0] * 7}                                  # 7 cuts -> buckets 0..7 trained
+        self.assertEqual(resolve_era(meta, None), 7)
+        self.assertEqual(resolve_era(meta, 8), 7)
+        self.assertEqual(resolve_era(meta, 3), 3)
+        self.assertEqual(resolve_era(meta, -2), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
+

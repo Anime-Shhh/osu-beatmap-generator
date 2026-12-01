@@ -85,7 +85,7 @@ def placement_batch(events, grid, norm_feats, cond, sm, n, device):
          "stack": rep([e.stack for e in events], np.int64), "spans": rep(np.clip([e.spans for e in events], 0, 32), np.int64),
          "tick": rep(np.clip(tick, 0, 47), np.int64), "bim": rep(np.clip(grid.beat_in_measure[beat], 0, 15), np.int64),
          "scal": rep(scal), "beat_pos": rep(beat + tick / 48.0, np.float32), "length": rep(length, np.float32),
-         "time_ms": rep(t, np.float32), "end_ms": rep(np.maximum(end, t), np.float32),
+         "time_ms": rep(t, np.float32), "end_ms": rep(np.maximum(end, t), np.float32), "beat_ms": rep(bl, np.float32),
          "mask": torch.ones(n, len(events), dtype=torch.bool, device=device)}
     for k in ("stars", "ar", "od", "cs", "hp"):
         b[k] = torch.full((n,), float(cond[k]), device=device)
@@ -138,10 +138,24 @@ def load_models(rhythm_run: Path, placement_run: Path, timing_run: Path | None =
                                      "placement": str(placement_run)}}
 
 
+# Added to R's slider logit when kinds are drawn (see RhythmModel.sample). Set from a sweep on 200 held-out val crops
+# that exclude val300: with the human onset pattern clamped, 0.4 gives a slider share of 0.446 against the true 0.442
+# (0.0 gives 0.407). Details: docs/v3/results/geometry-2026-11-30.md.
+SLIDER_BIAS = 0.4
+
+
+def resolve_era(meta: dict, era: int | None) -> int:
+    """Era bucket for conditioning. Training saw buckets 0..len(cuts) only (era_bucket over the cache's
+    ``era_cuts_set_id``); anything above would hit an embedding row no chart ever trained. Default: newest."""
+    newest = len(meta["era_cuts_set_id"])
+    return newest if era is None else max(0, min(int(era), newest))
+
+
 def generate_candidates(M: dict, feats: np.ndarray, *, stars: float, ar: float, od: float, cs: float, hp: float,
-                        era: int = 8, red_lines=None, n_rhythm: int = 4, n_place: int = 4, seed: int = 0,
+                        era: int | None = None, red_lines=None, n_rhythm: int = 4, n_place: int = 4, seed: int = 0,
                         cfg: float = 1.5, title: str = "", artist: str = "", audio_name: str = "audio.mp3",
-                        pattern_temperature: float | None = None, declutter: bool = True) -> dict:
+                        pattern_temperature: float | None = None, declutter: bool = True,
+                        slider_bias: float | None = None) -> dict:
     """Raw (un-normalized) features [T, 130] -> every exported, re-checked candidate plus the selection.
 
     ``red_lines`` (audio-time RedLine list) replaces the timing model: the oracle-grid evaluation mode.
@@ -160,13 +174,14 @@ def generate_candidates(M: dict, feats: np.ndarray, *, stars: float, ar: float, 
     grid = build_grid([RedLine(l.time_ms, l.beat_ms, l.meter) for l in lines], 0.0, len(feats) * A.FRAME_MS)
     sm = M["meta"]["slider_multiplier_by_star"].get(str(min(int(stars), 9)), 1.4)
     cond = {"stars": stars, "ar": ar, "od": od, "cs": cs, "hp": hp, "bpm": main_bpm(lines, region), "sm": sm,
-            "era": min(era, 8)}
+            "era": resolve_era(M["meta"], era)}
     vocab, rmodel, gmodel = M["vocab"], M["rhythm"], M["placement"]
     patterns = vocab["patterns"]
     gen = torch.Generator(device=device).manual_seed(seed)
     with torch.no_grad(), torch.autocast(device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"):
         state, logp = rmodel.sample(rhythm_batch(grid, nf, cond, n_rhythm, device), steps=48, cfg=cfg, generator=gen,
-                                    pattern_temperature=pattern_temperature)
+                                    pattern_temperature=pattern_temperature,
+                                    slider_bias=SLIDER_BIAS if slider_bias is None else slider_bias)
     na = {name: rmodel.na_id(name) for name in ATTRS}
     candidates = []
     for r in range(n_rhythm):
@@ -208,8 +223,9 @@ def strip_text(c: dict | None) -> dict | None:
 
 def generate(audio_path: Path, out_dir: Path, *, stars: float, ar: float, od: float, cs: float, hp: float,
              timing_run: Path, rhythm_run: Path, placement_run: Path, n_rhythm: int = 4, n_place: int = 4,
-             seed: int = 0, title: str = "", artist: str = "", era: int = 8, cfg: float = 1.5,
-             pattern_temperature: float | None = None, declutter: bool = True) -> dict:
+             seed: int = 0, title: str = "", artist: str = "", era: int | None = None, cfg: float = 1.5,
+             pattern_temperature: float | None = None, declutter: bool = True,
+             slider_bias: float | None = None) -> dict:
     out_dir.mkdir(parents=True, exist_ok=False)
     M = load_models(rhythm_run, placement_run, timing_run)
     data = audio_path.read_bytes()
@@ -219,7 +235,7 @@ def generate(audio_path: Path, out_dir: Path, *, stars: float, ar: float, od: fl
     title = title or audio_path.stem
     res = generate_candidates(M, feats, stars=stars, ar=ar, od=od, cs=cs, hp=hp, era=era, n_rhythm=n_rhythm,
                               n_place=n_place, seed=seed, cfg=cfg, title=title, artist=artist, audio_name=audio_name,
-                              pattern_temperature=pattern_temperature, declutter=declutter)
+                              pattern_temperature=pattern_temperature, declutter=declutter, slider_bias=slider_bias)
     best = res["best"]
     report = {"audio": str(audio_path), "container": info.container, "lame_tag": info.lame_tag,
               "requested": {"stars": stars, "ar": ar, "od": od, "cs": cs, "hp": hp}, "cond": res["cond"],
@@ -253,8 +269,10 @@ def main():
     p.add_argument("--title", default="")
     p.add_argument("--artist", default="")
     p.add_argument("--cfg", type=float, default=1.5)
+    p.add_argument("--era", type=int, default=None, help="era bucket (0 = oldest maps); default: the newest trained")
     p.add_argument("--pattern-temperature", type=float, default=None, help="rhythm onset-pattern sampling temperature")
     p.add_argument("--no-declutter", action="store_true", help="skip pushing objects off earlier on-screen objects")
+    p.add_argument("--slider-bias", type=float, default=None, help="R slider-logit shift (default: SLIDER_BIAS)")
     a = p.parse_args()
     nr, ng = (int(x) for x in a.candidates.split("x"))
     s = a.stars
@@ -262,8 +280,8 @@ def main():
                    od=a.od if a.od is not None else min(9.0, s + 3.0), cs=a.cs,
                    hp=a.hp if a.hp is not None else min(7.0, s + 2.0), timing_run=Path(a.timing),
                    rhythm_run=Path(a.rhythm), placement_run=Path(a.placement), n_rhythm=nr, n_place=ng, seed=a.seed,
-                   title=a.title, artist=a.artist, cfg=a.cfg, pattern_temperature=a.pattern_temperature,
-                   declutter=not a.no_declutter)
+                   title=a.title, artist=a.artist, era=a.era, cfg=a.cfg, pattern_temperature=a.pattern_temperature,
+                   declutter=not a.no_declutter, slider_bias=a.slider_bias)
     print(json.dumps({k: v for k, v in rep.items() if k != "candidates"}, indent=1))
 
 

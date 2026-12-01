@@ -18,7 +18,7 @@ from src.v3.data.osu import RedLine
 from src.v3.eval.match import match_onsets, onset_scores, short_pair_recall
 
 DIVISORS = (1, 2, 3, 4, 6, 8, 12, 16)
-METRICS_VERSION = 2          # bump when map_distributions changes (invalidates the cached human band)
+METRICS_VERSION = 3          # bump when map_distributions changes (invalidates the cached human band)
 STACK_PX = 3.0               # heads closer than this are a stack (doubles / triples), not a jump
 MIN_GAP_MS = 30.0            # spacing gaps are floored here (= the legalizer's minimum gap)
 
@@ -180,6 +180,13 @@ def map_distributions(s: dict) -> dict[str, Any]:
     beat_ms = s.get("beat_ms")
     slider_beats = ((s["end"] - t)[sl] / np.maximum(beat_ms[sl], 1.0)).tolist() if beat_ms is not None else []
     vis, skip = overlap_rates(s["x"][live], s["y"][live], tl, s["end"][live], r, preempt_ms(ar))
+    # doubles: exactly two live objects at most 1/4 beat apart (longer gaps on both sides), the first a circle.
+    # Class by head distance: 0 exact stack (< 3 px), 1 near-stack (< 0.25 r), 2 overlapping (< 2 r), 3 apart.
+    # Human doubles are mostly exact stacks or clearly apart (val300: 34% / 41%).
+    kl = k[live]
+    doubles = [0 if dist[i] < STACK_PX else 1 if dist[i] < 0.25 * r else 2 if dist[i] < 2 * r else 3
+               for i in np.flatnonzero(short)
+               if kl[i] == 0 and (i == 0 or not short[i - 1]) and (i + 1 >= len(short) or not short[i + 1])]
     return {"divisors": div, "trigrams": tri, "spacing_per_ms": dist / gap_ms, "turn": ang,
             "stack": stacked.tolist(), "curves": s["curve"][sl].tolist(), "slider_len": s["length"][sl].tolist(),
             "density_per_min": len(t) / minutes, "sv_changes_per_min": int(np.sum(np.abs(np.diff(sv)) > 1e-6)) / minutes,
@@ -189,7 +196,7 @@ def map_distributions(s: dict) -> dict[str, Any]:
             "slider_beats": slider_beats, "jump_r": (dist[jump] / r).tolist(), "jump_gap_beats": gb[jump].tolist(),
             "n_objects": int(len(t)), "slider_frac": float(np.mean(sl)) if len(t) else float("nan"),
             "spread_px": float(np.mean(np.linalg.norm(h - [256.0, 192.0], axis=1))) if len(h) else float("nan"),
-            "visible_overlap": vis, "skip_overlap": skip,
+            "visible_overlap": vis, "skip_overlap": skip, "doubles": doubles,
             "min_gap_ms": float(raw_gap.min()) if len(raw_gap) else float("nan")}
 
 
@@ -226,7 +233,7 @@ def pooled(dists: list[dict]) -> dict[str, Any]:
             "slider_beats": np.array(cat("slider_beats")), "jump_r": np.array(cat("jump_r")),
             "jump_gap_beats": np.array(cat("jump_gap_beats")), "slider_frac": per_map("slider_frac"),
             "spread": per_map("spread_px"), "visible_overlap": per_map("visible_overlap"),
-            "skip_overlap": per_map("skip_overlap"), "min_gap_ms": per_map("min_gap_ms")}
+            "skip_overlap": per_map("skip_overlap"), "min_gap_ms": per_map("min_gap_ms"), "doubles": cat("doubles")}
 
 
 def distribution_distance(a: dict, b: dict) -> dict[str, float]:
@@ -250,6 +257,8 @@ def distribution_distance(a: dict, b: dict) -> dict[str, float]:
         "spread_w1": _w1(a.get("spread", ()), b.get("spread", ())),
         "visible_overlap_w1": _w1(a.get("visible_overlap", ()), b.get("visible_overlap", ())),
         "skip_overlap_w1": _w1(a.get("skip_overlap", ()), b.get("skip_overlap", ())),
+        "doubles_js": _js(_hist(a.get("doubles", []), (0, 1, 2, 3)), _hist(b.get("doubles", []), (0, 1, 2, 3)))
+        if len(a.get("doubles", [])) and len(b.get("doubles", [])) else float("nan"),
     }
 
 
@@ -277,7 +286,13 @@ def summary_stats(p: dict) -> dict[str, float]:
             "spread_median": _med(p.get("spread")), "visible_overlap_median": _med(p.get("visible_overlap")),
             "skip_overlap_median": _med(p.get("skip_overlap")),
             "maps_with_gap_under_30ms": float(np.mean(p["min_gap_ms"] < MIN_GAP_MS)) if len(p.get("min_gap_ms", [])) else float("nan"),
+            "doubles_stacked": _share(p.get("doubles"), 0), "doubles_overlapping": _share(p.get("doubles"), 2),
             "jump_r_by_gap": _jump_by_gap(p)}
+
+
+def _share(v, cls) -> float:
+    v = np.asarray(v if v is not None else (), int)
+    return float(np.mean(v == cls)) if len(v) else float("nan")
 
 
 def _jump_by_gap(p: dict) -> dict[str, float]:
