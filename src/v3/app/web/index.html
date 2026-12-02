@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beatmap Generator</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='%23ff5fa2' stroke='white' stroke-width='5'/%3E%3Ctext x='32' y='42' font-family='Arial' font-weight='900' font-size='28' text-anchor='middle' fill='white'%3E1%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="backdrop" id="backdrop" aria-hidden="true"></div>
+<canvas id="field" aria-hidden="true"></canvas>
+<div class="veil" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="brand">
+    <span class="brand-mark" id="beat" aria-hidden="true"></span>
+    <div class="brand-text">
+      <b>beatmap generator</b>
+      <small>for osu!standard · <span id="version">v3 beta</span></small>
+    </div>
+  </div>
+  <div class="chip" id="device" title="Where the maps are generated">starting…</div>
+</header>
+
+<main id="app">
+  <!-- 1. Setup -->
+  <section class="stage" id="setup">
+    <div class="circle-col">
+      <button class="hit" id="drop" type="button" aria-describedby="drop-sub">
+        <span class="approach" aria-hidden="true"></span>
+        <span class="hit-art" id="drop-art" aria-hidden="true"></span>
+        <span class="hit-body">
+          <span class="hit-title" id="drop-title">Drop a song</span>
+          <span class="hit-sub" id="drop-sub">or click to choose · mp3 ogg wav flac m4a</span>
+        </span>
+      </button>
+      <input type="file" id="song-file" accept=".mp3,.ogg,.wav,.flac,.m4a,.opus,.aac,.webm,.wma,audio/*" hidden>
+    </div>
+
+    <div class="panel">
+      <div class="fields two">
+        <label>Title<input id="title" maxlength="80" autocomplete="off" placeholder="Song title"></label>
+        <label>Artist<input id="artist" maxlength="80" autocomplete="off" placeholder="Artist"></label>
+      </div>
+
+      <div class="section-head">
+        <h2 class="tag">Difficulties</h2>
+        <span class="count" id="count"></span>
+      </div>
+      <ul class="diffs" id="diffs" aria-label="Difficulties"></ul>
+
+      <form class="custom-form" id="custom" novalidate>
+        <input id="custom-name" maxlength="40" placeholder="Custom difficulty name" aria-label="Custom difficulty name" autocomplete="off">
+        <div class="star-input">
+          <input id="custom-stars" inputmode="decimal" placeholder="5.2" aria-label="Star rating" autocomplete="off">
+          <span>★</span>
+        </div>
+        <button type="submit" class="ghost">Add</button>
+      </form>
+      <p class="hint" id="custom-hint">Any rating from 1.0 to 8.0★, one decimal place.</p>
+
+      <details class="more" id="more">
+        <summary>Map details <span>mapper · background · quality</span></summary>
+        <div class="more-body">
+          <label>Mapper name<input id="creator" maxlength="40" autocomplete="off" placeholder="osu-v3"></label>
+          <div class="bg-pick">
+            <span class="label">Background image</span>
+            <div class="bg-row">
+              <button type="button" class="thumb" id="bg-btn" aria-label="Choose a background image"><span>+</span></button>
+              <div class="bg-text">
+                <span id="bg-name">None. osu! shows its default background.</span>
+                <button type="button" class="link" id="bg-clear" hidden>Remove</button>
+              </div>
+            </div>
+            <input type="file" id="bg-file" accept=".jpg,.jpeg,.png,.webp,.bmp,image/*" hidden>
+          </div>
+          <div class="seg" role="radiogroup" aria-label="Quality">
+            <span class="label">Quality</span>
+            <div class="seg-row">
+              <label><input type="radio" name="quality" value="best" checked><span>Best<small>16 tries per difficulty</small></span></label>
+              <label><input type="radio" name="quality" value="fast"><span>Faster<small>4 tries, about 3× quicker</small></span></label>
+            </div>
+          </div>
+          <label>Seed<input id="seed" inputmode="numeric" placeholder="random" autocomplete="off">
+            <small>Reuse a seed with the same settings to get the same maps again.</small></label>
+        </div>
+      </details>
+
+      <button class="go" id="go" type="button" disabled><span>Generate</span></button>
+      <p class="error" id="setup-error" role="alert" hidden></p>
+    </div>
+  </section>
+
+  <!-- 2. Working -->
+  <section class="stage" id="work" hidden>
+    <div class="circle-col">
+      <div class="hit busy">
+        <svg class="ring" viewBox="0 0 200 200" aria-hidden="true">
+          <circle class="ring-track" cx="100" cy="100" r="94"/>
+          <circle class="ring-fill" id="ring" cx="100" cy="100" r="94"/>
+        </svg>
+        <span class="hit-art" id="work-art" aria-hidden="true"></span>
+        <span class="hit-body">
+          <span class="hit-pct" id="pct">0%</span>
+          <span class="hit-sub" id="elapsed"></span>
+        </span>
+      </div>
+    </div>
+    <div class="panel narrow">
+      <h2 class="tag">Mapping</h2>
+      <p class="now" id="work-song"></p>
+      <p class="step" id="work-msg" aria-live="polite">Starting…</p>
+      <ol class="todo" id="todo"></ol>
+      <p class="hint">The first difficulty takes longest while the song is analysed. You can leave this page open in
+        the background.</p>
+    </div>
+  </section>
+
+  <!-- 3. Done -->
+  <section class="stage" id="done" hidden>
+    <div class="circle-col">
+      <div class="hit finished">
+        <span class="hit-art" id="done-art" aria-hidden="true"></span>
+        <span class="hit-body">
+          <span class="hit-title">Ready</span>
+          <span class="hit-sub" id="done-sub"></span>
+        </span>
+      </div>
+    </div>
+    <div class="panel">
+      <h2 class="tag">Your beatmap</h2>
+      <p class="now" id="done-song"></p>
+      <p class="meta" id="done-meta"></p>
+      <ul class="results" id="results"></ul>
+      <div class="actions">
+        <a class="go small" id="download" href="#" download><span>Download .osz</span></a>
+        <button class="ghost" id="open" type="button">Open in osu!</button>
+        <button class="ghost" id="reveal" type="button">Show in folder</button>
+      </div>
+      <div class="actions minor">
+        <button class="link" id="again" type="button">Same settings, new seed</button>
+        <button class="link" id="restart" type="button">Make another map</button>
+      </div>
+      <p class="error" id="done-error" role="alert" hidden></p>
+    </div>
+  </section>
+</main>
+
+<div class="player" id="player" hidden>
+  <button class="round" id="play" type="button" aria-label="Play">▶</button>
+  <div class="player-mid">
+    <div class="player-title"><span class="pill" id="player-pill"></span><b id="player-name"></b><span id="player-time">0:00 / 0:00</span></div>
+    <input type="range" id="scrub" min="0" max="1000" value="0" step="1" aria-label="Seek">
+  </div>
+  <button class="ghost" id="player-close" type="button">Close preview</button>
+</div>
+
+<footer class="foot">Generated maps are drafts to play and edit. osu!'s Ranking Criteria don't allow generated maps in
+  Ranked; please label them when you share.</footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="field.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

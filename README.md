@@ -30,8 +30,11 @@ times slower.
 Later runs start in seconds. Everything runs on your computer; songs are never uploaded. To uninstall, delete the
 folder.
 
+- **Options:** besides the presets you can add your own difficulties (any name, 1.0 to 8.0★), set the mapper name,
+  add a background image, and preview each difficulty in the browser before importing it.
 - **Command line:** `start.bat generate "song.mp3" --difficulties Hard Insane Expert`. Presets are Easy, Normal,
-  Hard, Insane, Expert and Expert+; add `--stars 5.2` for any other rating.
+  Hard, Insane, Expert and Expert+; add `--stars 5.2` for any other rating, `--creator NAME` and
+  `--background image.jpg` for the map's details.
 - **Linux / macOS:** `./start.sh` does the same (macOS runs on the CPU).
 - **Model weights** are downloaded from [Hugging Face](https://huggingface.co/anime-shh/osu-beatmap-generator-v3)
   under CC BY-NC 4.0: free to use with credit, not for sale.

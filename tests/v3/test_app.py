@@ -7,8 +7,8 @@ from pathlib import Path
 
 import torch
 
-from src.v3.app.engine import (ffmpeg_exe, guess_title_artist, parse_custom_stars, pick_device, safe_name,
-                               settings_for, slider_share, title_artist)
+from src.v3.app.engine import (ffmpeg_exe, guess_title_artist, map_preview, parse_custom_stars, parse_levels,
+                               pick_device, safe_name, set_metadata, settings_for, slider_share, title_artist)
 from src.v3.infer.pipeline import load_pack, rhythm_kwargs
 from src.v3.models.placement import PlacementModel
 from src.v3.models.rhythm import RhythmModel
@@ -74,12 +74,57 @@ class EngineHelpersTest(unittest.TestCase):
         self.assertEqual(safe_name('A/B: "C"? <d>|e*. '), "A_B_ _C__ _d__e_")
         self.assertEqual(safe_name("..."), "untitled")
 
+    def test_file_names_stay_short(self):
+        from src.v3.app.engine import file_base
+        title = ("All Of The Lights (Feat. Rihanna, John Legend, Kid Cudi, Ryan Leslie, Tony Williams, Alicia Keys, "
+                 "Charlie Wilson, The-Dream, Elly Jackson, Fergie & Elton John)")
+        self.assertEqual(file_base("Kanye West", title), "Kanye West - All Of The Lights")
+        self.assertEqual(file_base("A", "Song ft. B and C"), "A - Song")
+        self.assertEqual(file_base("A", "Song (feat. B, C, D"), "A - Song")      # cut-off title
+        long = file_base("Some Very Long Artist Name That Keeps Going", "x" * 300)
+        self.assertLessEqual(len(long), 72)
+        self.assertLessEqual(len(file_base("Artist", "word " * 60, 40)), 40)
+
     def test_custom_stars(self):
         self.assertEqual(parse_custom_stars("5.2, 6 ;7"), [("5.2★", 5.2), ("6.0★", 6.0), ("7.0★", 7.0)])
         self.assertEqual(parse_custom_stars(""), [])
-        self.assertEqual(parse_custom_stars("12"), [("8.0★", 8.0)])
+        for bad in ("hard", "12", "0.5", "5.25", "-3", "5.", "nan"):
+            with self.assertRaises(ValueError, msg=bad):
+                parse_custom_stars(bad)
+
+    def test_levels_are_validated_named_and_sorted(self):
+        self.assertEqual(parse_levels([("Insane", "4.6"), ("", 3), ("My [diff]", "8.0")]),
+                         [("3.0★", 3.0), ("Insane", 4.6), ("My (diff)", 8.0)])
         with self.assertRaises(ValueError):
-            parse_custom_stars("hard")
+            parse_levels([("A", "5.0"), ("a", "6.0")])            # duplicate names
+        with self.assertRaises(ValueError):
+            parse_levels([])
+        with self.assertRaises(ValueError):
+            parse_levels([("", str(1 + i / 10)) for i in range(9)])  # more than eight
+
+    def test_metadata_and_background_are_written(self):
+        text = "[Metadata]\nCreator:osu-v3\nVersion:v3 5.0* r0p0\n[Events]\n//Background and Video events\n//Break Periods\n"
+        out = set_metadata(text, version="Insane", creator="Me", background="bg.jpg")
+        self.assertIn("Version:Insane\n", out)
+        self.assertIn("Creator:Me\n", out)
+        self.assertIn('//Background and Video events\n0,0,"bg.jpg",0,0\n', out)
+        self.assertEqual(set_metadata(text, version="x", creator="y", background=None).count("bg.jpg"), 0)
+
+    def test_preview_lists_objects_with_slider_paths(self):
+        text = "\n".join(["osu file format v14", "[General]", "AudioFilename: audio.mp3", "Mode: 0", "[Difficulty]",
+                          "CircleSize:4", "ApproachRate:9", "OverallDifficulty:8", "HPDrainRate:5",
+                          "SliderMultiplier:1.4", "SliderTickRate:1", "[TimingPoints]", "0,500,4,2,0,60,1,0",
+                          "[HitObjects]", "100,100,1000,5,0,0:0:0:0:", "200,100,1500,2,0,L|300:100,2,100",
+                          "256,192,3000,12,0,4000,0:0:0:0:", ""])
+        m = map_preview(text)
+        self.assertEqual([o["k"] for o in m["objects"]], [0, 1, 2])
+        self.assertEqual([o["n"] for o in m["objects"]], [1, 2, 1])
+        slider = m["objects"][1]
+        self.assertEqual(slider["s"], 2)
+        self.assertEqual(slider["e"], 1500 + 2 * 357)            # 100 px at 140 px/beat, 500 ms beats, 2 spans
+        self.assertEqual(slider["p"][0], [200, 100])
+        self.assertEqual(slider["p"][-1], [300, 100])
+        self.assertEqual(m["preempt"], 600)
 
     def test_settings_follow_the_pipeline_defaults(self):
         self.assertEqual(settings_for(4.5), {"ar": 8.0, "od": 7.5, "hp": 6.5, "cs": 4.0})
@@ -109,6 +154,57 @@ class EngineHelpersTest(unittest.TestCase):
     def test_cpu_is_always_available(self):
         self.assertEqual(pick_device("cpu").type, "cpu")
         self.assertIn(pick_device("auto").type, ("cpu", "cuda"))
+
+
+HAS_SERVER = all(importlib.util.find_spec(m) is not None for m in ("fastapi", "httpx", "multipart", "safetensors"))
+
+
+@unittest.skipUnless(HAS_SERVER, "fastapi/httpx/python-multipart/safetensors not installed")
+class ServerTest(unittest.TestCase):
+    def setUp(self):
+        from fastapi.testclient import TestClient
+        from src.v3.app.engine import Engine
+        from src.v3.app.server import create_app
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        _tiny_pack(root / "pack")
+        app = create_app(Engine(root / "pack", "cpu"), root / "out", port=7860)
+        self.c = TestClient(app, base_url="http://127.0.0.1:7860")
+        self.h = {"X-Osu-V3": "1"}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_page_and_info_are_served(self):
+        self.assertIn("Beatmap Generator", self.c.get("/").text)
+        info = self.c.get("/api/info").json()
+        self.assertEqual((info["star_min"], info["star_max"], info["max_levels"]), (1.0, 8.0, 8))
+        self.assertEqual([p["name"] for p in info["presets"]][:2], ["Easy", "Normal"])
+
+    def test_other_hosts_and_headerless_posts_are_refused(self):
+        from fastapi.testclient import TestClient
+        self.assertEqual(TestClient(self.c.app, base_url="http://evil.example").get("/api/info").status_code, 403)
+        self.assertEqual(self.c.post("/api/generate", json={}).status_code, 403)
+
+    def test_generate_rejects_bad_requests(self):
+        bad = {"song": "nope", "levels": [{"name": "", "stars": "4.5"}]}
+        self.assertIn("song", self.c.post("/api/generate", json=bad, headers=self.h).json()["detail"])
+        bad["levels"] = [{"name": "", "stars": "9.5"}]
+        self.assertIn("outside", self.c.post("/api/generate", json=bad, headers=self.h).json()["detail"])
+        r = self.c.post("/api/song", files={"file": ("x.exe", b"MZ", "application/octet-stream")}, headers=self.h)
+        self.assertEqual(r.status_code, 400)
+
+    @unittest.skipUnless(HAS_FFMPEG, "ffmpeg not found")
+    def test_uploads_are_checked_and_tags_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            song = Path(d) / "01.mp3"
+            subprocess.run([ffmpeg_exe(), "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1",
+                            "-metadata", "title=ETA", "-metadata", "artist=NewJeans", "-c:a", "libmp3lame", str(song)],
+                           check=True)
+            r = self.c.post("/api/song", files={"file": ("01.mp3", song.read_bytes(), "audio/mpeg")}, headers=self.h)
+            self.assertEqual((r.json()["title"], r.json()["artist"]), ("ETA", "NewJeans"))
+        r = self.c.post("/api/image", files={"file": ("bg.png", b"not an image", "image/png")}, headers=self.h)
+        self.assertEqual(r.status_code, 400)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ set "PY=%~dp0.venv\Scripts\python.exe"
 set "UV_PYTHON_INSTALL_DIR=%~dp0tools\python"
 set "UV_CACHE_DIR=%~dp0tools\cache"
 set PYTHONUNBUFFERED=1
-if exist ".venv\installed.ok" goto run
+if exist ".venv\installed.ok" goto update
 
 echo First run: installing Python, PyTorch and the app into this folder. This takes a few minutes.
 if exist "%UV%" goto have_uv
@@ -30,7 +30,18 @@ echo Installing PyTorch from %TORCH_INDEX%
 if errorlevel 1 goto fail
 "%UV%" pip install --python "%PY%" -r requirements-app.txt
 if errorlevel 1 goto fail
+copy /y requirements-app.txt ".venv\requirements.installed" >nul
 echo ok> ".venv\installed.ok"
+goto run
+
+:update
+rem After an update of this folder, install any packages the new version needs (quick).
+fc /b requirements-app.txt ".venv\requirements.installed" >nul 2>&1
+if not errorlevel 1 goto run
+echo Updating the app's packages...
+"%UV%" pip install --python "%PY%" -r requirements-app.txt
+if errorlevel 1 goto fail
+copy /y requirements-app.txt ".venv\requirements.installed" >nul
 
 :run
 "%PY%" -m src.v3.app %*

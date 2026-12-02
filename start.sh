@@ -34,6 +34,11 @@ if [ ! -f .venv/installed.ok ]; then
     tools/uv pip install --python .venv/bin/python "torch==$TORCH_VERSION" --index-url "$index"
   fi
   tools/uv pip install --python .venv/bin/python -r requirements-app.txt
+  cp requirements-app.txt .venv/requirements.installed
   touch .venv/installed.ok
+elif ! cmp -s requirements-app.txt .venv/requirements.installed; then
+  echo "Updating the app's packages..."   # this folder was updated and needs new packages
+  tools/uv pip install --python .venv/bin/python -r requirements-app.txt
+  cp requirements-app.txt .venv/requirements.installed
 fi
 exec .venv/bin/python -m src.v3.app "$@"
