@@ -44,7 +44,7 @@ def main(argv=None):
         print(f"Model ready at {pack_dir}")
         return
 
-    from src.v3.app.engine import DEFAULT_PRESETS, PRESETS, Engine, guess_title_artist
+    from src.v3.app.engine import DEFAULT_PRESETS, PRESETS, Engine, title_artist
     print("Loading the model ...", flush=True)
     engine = Engine(pack_dir, a.device)
     print(f"Running on {engine.device_name}", flush=True)
@@ -55,7 +55,7 @@ def main(argv=None):
         if unknown:
             sys.exit(f"Unknown difficulty {unknown}; choose from {[n for n, _ in PRESETS]}")
         levels = sorted([presets[n.lower()] for n in names] + [(f"{s:.1f}★", s) for s in a.stars], key=lambda x: x[1])
-        title, artist = guess_title_artist(a.song.name)
+        title, artist = title_artist(a.song)
         res = engine.generate(a.song, a.out, title=a.title or title, artist=a.artist or artist, levels=levels,
                               quality=a.quality, seed=a.seed, progress=lambda f, m: print(f"[{f:4.0%}] {m}", flush=True))
         for r in res.rows:

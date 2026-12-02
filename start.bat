@@ -11,6 +11,7 @@ set "UV=%~dp0tools\uv.exe"
 set "PY=%~dp0.venv\Scripts\python.exe"
 set "UV_PYTHON_INSTALL_DIR=%~dp0tools\python"
 set "UV_CACHE_DIR=%~dp0tools\cache"
+set PYTHONUNBUFFERED=1
 if exist ".venv\installed.ok" goto run
 
 echo First run: installing Python, PyTorch and the app into this folder. This takes a few minutes.

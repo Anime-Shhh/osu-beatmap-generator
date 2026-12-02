@@ -183,11 +183,13 @@ def generate_candidates(M: dict, feats: np.ndarray, *, stars: float, ar: float, 
                         era: int | None = None, red_lines=None, n_rhythm: int = 4, n_place: int = 4, seed: int = 0,
                         cfg: float = 1.5, title: str = "", artist: str = "", audio_name: str = "audio.mp3",
                         pattern_temperature: float | None = None, declutter: bool = True,
-                        slider_bias: float | None = None) -> dict:
+                        slider_bias: float | None = None, progress=None) -> dict:
     """Raw (un-normalized) features [T, 130] -> every exported, re-checked candidate plus the selection.
 
     ``red_lines`` (audio-time RedLine list) replaces the timing model: the oracle-grid evaluation mode.
+    ``progress(fraction)`` is called as the stages finish (rhythm sampling is about 40% of the time).
     """
+    tick = progress or (lambda f: None)
     device = M["device"]
     torch.manual_seed(seed)
     nf = (feats.astype(np.float32) - np.asarray(M["norm"]["mean"], np.float32)) / np.asarray(M["norm"]["std"], np.float32)
@@ -203,6 +205,7 @@ def generate_candidates(M: dict, feats: np.ndarray, *, stars: float, ar: float, 
     sm = M["meta"]["slider_multiplier_by_star"].get(str(min(int(stars), 9)), 1.4)
     cond = {"stars": stars, "ar": ar, "od": od, "cs": cs, "hp": hp, "bpm": main_bpm(lines, region), "sm": sm,
             "era": resolve_era(M["meta"], era)}
+    tick(0.05)
     vocab, rmodel, gmodel = M["vocab"], M["rhythm"], M["placement"]
     patterns = vocab["patterns"]
     gen = torch.Generator(device=device).manual_seed(seed)
@@ -210,6 +213,7 @@ def generate_candidates(M: dict, feats: np.ndarray, *, stars: float, ar: float, 
         state, logp = rmodel.sample(rhythm_batch(grid, nf, cond, n_rhythm, device), steps=48, cfg=cfg, generator=gen,
                                     pattern_temperature=pattern_temperature,
                                     slider_bias=SLIDER_BIAS if slider_bias is None else slider_bias)
+    tick(0.4)
     na = {name: rmodel.na_id(name) for name in ATTRS}
     candidates = []
     for r in range(n_rhythm):
@@ -240,6 +244,7 @@ def generate_candidates(M: dict, feats: np.ndarray, *, stars: float, ar: float, 
                                "median_displacement_px": float(g["displacement"][p].median()),
                                "slider_fit_p99_px": float(np.percentile(fit, 99)) if fit else 0.0,
                                "curve_types": rep["curve_types"]})
+        tick(0.4 + 0.6 * (r + 1) / n_rhythm)
     from src.v3.eval.harness import select_best
     best = select_best(candidates, stars)
     return {"lines": lines, "region": region, "cond": cond, "candidates": candidates, "best": best}

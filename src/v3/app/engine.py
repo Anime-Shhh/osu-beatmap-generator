@@ -59,6 +59,32 @@ def guess_title_artist(filename: str) -> tuple[str, str]:
     return stem, ""
 
 
+def read_tags(path: Path) -> dict:
+    """Lower-cased metadata tags (title, artist, ...) read with the bundled ffmpeg; {} if there are none."""
+    try:
+        proc = subprocess.run([ffmpeg_exe(), "-nostdin", "-v", "error", "-i", str(path), "-f", "ffmetadata", "-"],
+                              capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    tags = {}
+    for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
+        if line.startswith("[") and tags:          # a stream or chapter section follows the global tags
+            break
+        key, sep, value = line.partition("=")
+        if sep and not key.startswith(";"):
+            value = re.sub(r"\\(.)", r"\1", value).strip()   # ffmetadata escapes = ; # \ and newlines
+            if value:
+                tags.setdefault(key.strip().lower(), value)
+    return tags
+
+
+def title_artist(path: Path, display_name: str | None = None) -> tuple[str, str]:
+    """Title and artist from the file's tags, falling back to 'Artist - Title' in the file name."""
+    tags = read_tags(path)
+    title, artist = guess_title_artist(display_name or path.name)
+    return tags.get("title") or title, tags.get("artist") or tags.get("album_artist") or artist
+
+
 def safe_name(text: str, limit: int = 120) -> str:
     """A file name Windows accepts: no reserved characters, no trailing dots or spaces."""
     return _BAD_CHARS.sub("_", text).strip().rstrip(". ")[:limit] or "untitled"
@@ -137,9 +163,13 @@ class Engine:
         res = Result(osz=None, seed=seed, seconds=0.0)
         maps = []
         for i, (name, stars) in enumerate(levels):
-            say(0.05 + 0.9 * i / len(levels), f"Mapping {name} ({stars:.1f}★), {i + 1} of {len(levels)}")
+            label = name if name == f"{stars:.1f}★" else f"{name} ({stars:.1f}★)"
+            msg = f"Mapping {label}, {i + 1} of {len(levels)}"
+            start, span = 0.05 + 0.9 * i / len(levels), 0.9 / len(levels)
+            say(start, msg)
             out = generate_candidates(self.M, feats, stars=stars, **settings_for(stars), n_rhythm=n_r, n_place=n_p,
-                                      seed=seed + 1000 * i, title=title, artist=artist, audio_name="audio.mp3")
+                                      seed=seed + 1000 * i, title=title, artist=artist, audio_name="audio.mp3",
+                                      progress=lambda f, s=start, m=msg: say(s + span * f, m))
             res.bpm = round(out["cond"]["bpm"], 2)
             best = out["best"]
             if best is None:
@@ -155,7 +185,7 @@ class Engine:
             with zipfile.ZipFile(res.osz, "w", zipfile.ZIP_DEFLATED) as z:
                 for fname, text in maps:
                     z.writestr(fname, text)
-                    (job / fname).write_text(text, encoding="utf-8")
+                    (job / fname).write_text(text, encoding="utf-8", newline="\n")   # same bytes as in the .osz
                 z.writestr("audio.mp3", data)
         res.seconds = round(time.time() - t0, 1)
         say(1.0, "Done")

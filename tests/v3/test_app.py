@@ -1,18 +1,21 @@
 import importlib.util
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 import torch
 
-from src.v3.app.engine import (guess_title_artist, parse_custom_stars, pick_device, safe_name, settings_for,
-                               slider_share)
+from src.v3.app.engine import (ffmpeg_exe, guess_title_artist, parse_custom_stars, pick_device, safe_name,
+                               settings_for, slider_share, title_artist)
 from src.v3.infer.pipeline import load_pack, rhythm_kwargs
 from src.v3.models.placement import PlacementModel
 from src.v3.models.rhythm import RhythmModel
 from src.v3.models.timing import TimingModel
 
 HAS_SAFETENSORS = importlib.util.find_spec("safetensors") is not None
+HAS_FFMPEG = shutil.which(ffmpeg_exe()) is not None
 PATTERNS = [1, 1 | (1 << 12), 1 | (1 << 6) | (1 << 12) | (1 << 18), 1 << 12, (1 << 12) | (1 << 21)]
 VOCAB = {"patterns": PATTERNS, "span_duration_ticks": list(range(1, 9)), "sv_classes": [0.5, 1.0, 2.0]}
 KW = {"timing": {"d": 64, "depth": 2, "heads": 4, "width": 32},
@@ -85,6 +88,23 @@ class EngineHelpersTest(unittest.TestCase):
     def test_slider_share_counts_slider_type_bits(self):
         text = "[HitObjects]\n64,64,100,1,0,0:0:0:0:\n64,64,200,6,0,L|100:100,1,50\n64,64,300,5,0,0:0:0:0:\n"
         self.assertAlmostEqual(slider_share(text), 1 / 3)
+
+    @unittest.skipUnless(HAS_FFMPEG, "ffmpeg not found")
+    def test_tags_win_over_the_file_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            def make(name, *meta):
+                f = Path(d) / name
+                cmd = [ffmpeg_exe(), "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "0.5"]
+                for m in meta:
+                    cmd += ["-metadata", m]
+                subprocess.run(cmd + ["-c:a", "libmp3lame", str(f)], check=True)
+                return f
+            tagged = make("01 Track.mp3", "title=ETA = Remix; #1", "artist=NewJeans")
+            self.assertEqual(title_artist(tagged), ("ETA = Remix; #1", "NewJeans"))
+            half = make("Artist - Song (Lyrics).mp3", "title=Tagged Title")
+            self.assertEqual(title_artist(half), ("Tagged Title", "Artist"))
+            plain = make("Artist - Song.mp3")
+            self.assertEqual(title_artist(plain), ("Song", "Artist"))
 
     def test_cpu_is_always_available(self):
         self.assertEqual(pick_device("cpu").type, "cpu")

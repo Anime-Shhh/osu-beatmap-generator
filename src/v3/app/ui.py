@@ -11,7 +11,7 @@ os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")
 
 import gradio as gr  # noqa: E402
 
-from src.v3.app.engine import DEFAULT_PRESETS, PRESETS, Engine, guess_title_artist, parse_custom_stars  # noqa: E402
+from src.v3.app.engine import DEFAULT_PRESETS, PRESETS, Engine, parse_custom_stars, title_artist  # noqa: E402
 
 INTRO = """# osu! beatmap generator (v3 beta)
 Upload a song, pick the difficulties, and get an `.osz` you can open in osu!.
@@ -30,8 +30,7 @@ def build(engine: Engine, out_dir: Path) -> gr.Blocks:
     def fill_names(path):
         if not path:
             return gr.update(), gr.update()
-        title, artist = guess_title_artist(Path(path).name)
-        return title, artist
+        return title_artist(Path(path))
 
     def run(path, title, artist, picked, custom, quality, seed, progress=gr.Progress()):
         if not path:
@@ -78,18 +77,19 @@ def build(engine: Engine, out_dir: Path) -> gr.Blocks:
                                           value=[_label(n, s) for n, s in PRESETS if n in DEFAULT_PRESETS])
                 quality = gr.Radio(["Best (16 tries per difficulty)", "Faster (4 tries per difficulty)"],
                                    value="Best (16 tries per difficulty)", label="Quality")
+                go = gr.Button("Generate", variant="primary")
                 with gr.Accordion("More options", open=False):
                     custom = gr.Textbox(label="Extra star ratings", placeholder="e.g. 5.0, 6.8")
                     seed = gr.Number(label="Seed (-1 = random; reuse a seed to get the same maps again)", value=-1,
                                      precision=0)
-                go = gr.Button("Generate", variant="primary")
             with gr.Column():
                 result = gr.File(label="Beatmap (.osz)", interactive=False)
                 summary = gr.Markdown(f"Running on **{engine.device_name}**.")
                 last = gr.State("")
                 open_btn = gr.Button("Open in osu!", visible=os.name == "nt")
         song.change(fill_names, inputs=song, outputs=[title, artist])
-        go.click(run, inputs=[song, title, artist, picked, custom, quality, seed], outputs=[result, summary, last])
+        go.click(run, inputs=[song, title, artist, picked, custom, quality, seed], outputs=[result, summary, last],
+                 show_progress_on=result)      # one progress bar, not a second one drawn over the summary text
         open_btn.click(open_in_osu, inputs=last)
     return demo
 
