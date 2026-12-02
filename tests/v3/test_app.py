@@ -103,7 +103,7 @@ class EngineHelpersTest(unittest.TestCase):
             parse_levels([("", str(1 + i / 10)) for i in range(9)])  # more than eight
 
     def test_metadata_and_background_are_written(self):
-        text = "[Metadata]\nCreator:osu-v3\nVersion:v3 5.0* r0p0\n[Events]\n//Background and Video events\n//Break Periods\n"
+        text = "[Metadata]\nCreator:osu-gen\nVersion:v3 5.0* r0p0\n[Events]\n//Background and Video events\n//Break Periods\n"
         out = set_metadata(text, version="Insane", creator="Me", background="bg.jpg")
         self.assertIn("Version:Insane\n", out)
         self.assertIn("Creator:Me\n", out)
@@ -170,13 +170,13 @@ class ServerTest(unittest.TestCase):
         _tiny_pack(root / "pack")
         app = create_app(Engine(root / "pack", "cpu"), root / "out", port=7860)
         self.c = TestClient(app, base_url="http://127.0.0.1:7860")
-        self.h = {"X-Osu-V3": "1"}
+        self.h = {"X-Osu-Gen": "1"}
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def test_page_and_info_are_served(self):
-        self.assertIn("Beatmap Generator", self.c.get("/").text)
+        self.assertIn("osu-gen", self.c.get("/").text)
         info = self.c.get("/api/info").json()
         self.assertEqual((info["star_min"], info["star_max"], info["max_levels"]), (1.0, 8.0, 8))
         self.assertEqual([p["name"] for p in info["presets"]][:2], ["Easy", "Normal"])

@@ -1,6 +1,6 @@
-# osu! beatmap generator — v3 cascaded diffusion
+# osu-gen
 
-Audio → playable osu!standard beatmap. v3 is a three-stage cascade, trained from scratch on about 130k ranked
+An osu! beatmap generator: audio → playable osu!standard beatmap. v3 is a three-stage cascade, trained from scratch on about 130k ranked
 charts:
 
 - **T** predicts a beat grid from the audio.
@@ -19,16 +19,18 @@ You need Windows 10 or 11 (64-bit). With an NVIDIA graphics card (GTX 16-series,
 more) a difficulty takes about a minute; without one, or with an older card, the app runs on the CPU, several
 times slower.
 
-1. Download this repository: green **Code** button → **Download ZIP**, then extract it to a folder.
+1. Download this repository: green **Code** button → **Download ZIP**, then extract it to a folder (for example
+   `C:\osu-gen`). Keep the folder where it is after installing; the app lives there.
 2. Double-click **`start.bat`**. The first run installs Python, PyTorch and the app into that folder and downloads
    the model: about 3.5 GB to download and 7 GB of disk with an NVIDIA GPU (about 1 GB and 2 GB without one). If
-   Windows shows "Windows protected your PC", click **More info → Run anyway**.
+   Windows shows "Windows protected your PC", click **More info → Run anyway**. It also adds an **osu-gen**
+   shortcut to your desktop and Start menu; use that from now on.
 3. A page opens in your browser. Drop in a song (mp3, ogg, wav, flac, m4a), check the title and artist, pick the
    difficulties and click **Generate**.
 4. Click **Open in osu!**, or double-click the `.osz` in the `output` folder, to import the map.
 
 Later runs start in seconds. Everything runs on your computer; songs are never uploaded. To uninstall, delete the
-folder.
+folder and the two osu-gen shortcuts.
 
 - **Options:** besides the presets you can add your own difficulties (any name, 1.0 to 8.0★), set the mapper name,
   add a background image, and preview each difficulty in the browser before importing it.
@@ -213,7 +215,7 @@ more slowly. The Slurm drivers in [scripts/amarel/v3](scripts/amarel/v3) cover P
 | `scripts/amarel/v3` | Slurm drivers for data, training, evaluation |
 
 Earlier designs (v1, v2) and their experiments are kept on the
-[`legacy-pre-v3`](https://github.com/Anime-Shhh/osu-beatmap-generator/tree/legacy-pre-v3) branch.
+[`legacy-pre-v3`](https://github.com/Anime-Shhh/osu-gen/tree/legacy-pre-v3) branch.
 
 ## Status and next steps
 

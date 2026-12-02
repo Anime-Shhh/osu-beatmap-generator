@@ -1,7 +1,7 @@
 """The local web page: a small FastAPI server on 127.0.0.1 that serves src/v3/app/web and runs one job at a time.
 
 Nothing is reachable from other machines. Requests must carry this machine's own Host (blocks DNS rebinding) and
-every POST must carry the X-Osu-V3 header, which a page on another site cannot add without a CORS grant (none is
+every POST must carry the X-Osu-Gen header, which a page on another site cannot add without a CORS grant (none is
 given), so other websites open in the browser cannot drive the generator.
 """
 from __future__ import annotations
@@ -129,7 +129,7 @@ def create_app(engine: Engine, out_dir: Path, port: int) -> FastAPI:
     async def local_only(request: Request, call_next):
         if request.headers.get("host", "") not in allowed_hosts:
             return JSONResponse({"detail": "unknown host"}, status_code=403)
-        if request.method not in ("GET", "HEAD") and request.headers.get("x-osu-v3") != "1":
+        if request.method not in ("GET", "HEAD") and request.headers.get("x-osu-gen") != "1":
             return JSONResponse({"detail": "missing request header"}, status_code=403)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
@@ -278,7 +278,7 @@ def launch(engine: Engine, out_dir: Path, port: int | None = None, open_browser:
     port = port or free_port()
     app = create_app(engine, out_dir, port)
     url = f"http://127.0.0.1:{port}/"
-    print(f"\n  Beatmap generator is running at {url}\n  Keep this window open while you use it; close it to quit.\n",
+    print(f"\n  osu-gen is running at {url}\n  Keep this window open while you use it; close it to quit.\n",
           flush=True)
     if open_browser:
         import webbrowser

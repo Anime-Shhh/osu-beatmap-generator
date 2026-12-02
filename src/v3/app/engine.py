@@ -258,7 +258,7 @@ class Engine:
             raise ValueError(f"quality must be one of {list(QUALITY)}")
         seed = int(seed) if seed is not None and seed >= 0 else int(np.random.default_rng().integers(0, 2**31 - 1))
         title, artist = clean_text(title, 200) or "Untitled", clean_text(artist, 200) or "Unknown"
-        creator = clean_text(creator, NAME_MAX) or "osu-v3"
+        creator = clean_text(creator, NAME_MAX) or "osu-gen"
         stamp = time.strftime('%Y%m%d-%H%M%S')
         base = file_base(artist, title)
         # keep the longest file path (folder + .osu name) inside Windows' limit, shortening names if needed

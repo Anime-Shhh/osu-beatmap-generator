@@ -10,7 +10,7 @@ const state = {
 
 /* ---------- small helpers ---------- */
 async function api(path, options = {}) {
-  const response = await fetch(path, { ...options, headers: { "X-Osu-V3": "1", ...(options.headers || {}) } });
+  const response = await fetch(path, { ...options, headers: { "X-Osu-Gen": "1", ...(options.headers || {}) } });
   let body = null;
   try { body = await response.json(); } catch { /* not JSON */ }
   if (!response.ok) {

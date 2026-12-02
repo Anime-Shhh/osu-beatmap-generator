@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# osu! beatmap generator (v3 beta) for Linux and macOS.
+# osu-gen (v3 beta), an osu! beatmap generator, for Linux and macOS.
 # The first run installs everything into this folder; later runs just start. To uninstall, delete this folder.
 set -euo pipefail
 cd "$(dirname "$0")"

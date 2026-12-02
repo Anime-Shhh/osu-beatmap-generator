@@ -134,7 +134,7 @@ def _fmt(v: float) -> str:
 
 def write_osu(events, placed: list[Placed], red_lines, *, title: str, artist: str, version: str,
               audio_filename: str, hp: float, cs: float, od: float, ar: float, slider_multiplier: float,
-              creator: str = "osu-v3") -> tuple[str, dict]:
+              creator: str = "osu-gen") -> tuple[str, dict]:
     """Return (.osu text, export report)."""
     timing = [(rl.time_ms, f"{_fmt(rl.time_ms)},{rl.beat_ms!r},{rl.meter},2,0,60,1,0") for rl in red_lines]
     objects, report = [], {"slider_fit_px": [], "curve_types": {"L": 0, "P": 0, "B": 0}}
@@ -169,7 +169,7 @@ def write_osu(events, placed: list[Placed], red_lines, *, title: str, artist: st
         "LetterboxInBreaks: 0", "WidescreenStoryboard: 0", "", "[Editor]", "DistanceSpacing: 1", "BeatDivisor: 4",
         "GridSize: 16", "TimelineZoom: 1", "", "[Metadata]", f"Title:{title}", f"TitleUnicode:{title}",
         f"Artist:{artist}", f"ArtistUnicode:{artist}", f"Creator:{creator}", f"Version:{version}", "Source:",
-        "Tags:osu-v3 generated", "BeatmapID:0", "BeatmapSetID:-1", "", "[Difficulty]", f"HPDrainRate:{_fmt(hp)}",
+        "Tags:osu-gen generated", "BeatmapID:0", "BeatmapSetID:-1", "", "[Difficulty]", f"HPDrainRate:{_fmt(hp)}",
         f"CircleSize:{_fmt(cs)}", f"OverallDifficulty:{_fmt(od)}", f"ApproachRate:{_fmt(ar)}",
         f"SliderMultiplier:{slider_multiplier!r}", "SliderTickRate:1", "", "[Events]", "//Background and Video events",
         "//Break Periods", "", "[TimingPoints]", *[line for _, line in timing], "", "", "[HitObjects]", *objects, ""])

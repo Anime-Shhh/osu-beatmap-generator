@@ -9,9 +9,9 @@ tags:
   - diffusion
 ---
 
-# osu! beatmap generator v3 (beta)
+# osu-gen v3 (beta)
 
-Weights for [osu-beatmap-generator](https://github.com/Anime-Shhh/osu-beatmap-generator), which turns a song into a
+Weights for [osu-gen](https://github.com/Anime-Shhh/osu-gen), which turns a song into a
 playable osu!standard beatmap. Use them through the app in that repository: it downloads this pack on first run.
 
 **Author:** Animesh Jadhav

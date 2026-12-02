@@ -24,8 +24,8 @@ from src.v3.common import io
 PACK_VERSION = "v3-beta-1"
 # Hugging Face model repo the app downloads from, pinned to the commit holding this pack version (so a later
 # upload never changes what an existing install gets). The environment variables override both, e.g. for testing.
-PACK_REPO = os.environ.get("OSU_V3_PACK_REPO", "anime-shh/osu-beatmap-generator-v3")
-PACK_REVISION = os.environ.get("OSU_V3_PACK_REVISION", "a1cc08f93acc11d09a47b3aea3839ce0074899eb")
+PACK_REPO = os.environ.get("OSU_GEN_PACK_REPO", "anime-shh/osu-beatmap-generator-v3")
+PACK_REVISION = os.environ.get("OSU_GEN_PACK_REVISION", "a1cc08f93acc11d09a47b3aea3839ce0074899eb")
 STAGES = ("timing", "rhythm", "placement")
 TABLES = {"vocab.json": ("manifest", "vocab.json"), "audio_norm.json": ("cache", "audio_norm.json"),
           "meta.json": ("cache", "meta.json")}
@@ -92,7 +92,7 @@ def ensure(pack: Path = DEFAULT_DIR, repo: str = PACK_REPO, revision: str = PACK
         stamp.touch()
         return pack
     if not repo:
-        raise RuntimeError("No model pack found and no download source configured (set OSU_V3_PACK_REPO).")
+        raise RuntimeError("No model pack found and no download source configured (set OSU_GEN_PACK_REPO).")
     from huggingface_hub import snapshot_download
     from huggingface_hub.utils import logging as hf_logging
     hf_logging.set_verbosity_error()        # hides "set HF_TOKEN" advice: the pack is public, no account needed

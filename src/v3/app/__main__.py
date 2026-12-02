@@ -1,4 +1,4 @@
-"""osu! beatmap generator, local app.
+"""osu-gen, local app.
 
     python -m src.v3.app                          open the web page (downloads the model on first run)
     python -m src.v3.app generate SONG [--difficulties Hard Insane] [--stars 5.2 6.8] [--creator NAME]
@@ -32,7 +32,7 @@ def main(argv=None):
     g.add_argument("--stars", nargs="*", default=[], help="extra target star ratings, 1.0 to 8.0, e.g. 5.2")
     g.add_argument("--title", default=None)
     g.add_argument("--artist", default=None)
-    g.add_argument("--creator", default="", help="mapper name shown in osu! (default osu-v3)")
+    g.add_argument("--creator", default="", help="mapper name shown in osu! (default osu-gen)")
     g.add_argument("--background", type=Path, default=None, help="background image for the map")
     g.add_argument("--quality", choices=["best", "fast"], default="best")
     g.add_argument("--seed", type=int, default=None)

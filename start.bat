@@ -1,9 +1,11 @@
 @echo off
-rem osu! beatmap generator (v3 beta) for Windows.
+rem osu-gen (v3 beta), an osu! beatmap generator, for Windows.
 rem The first run installs everything into this folder (about 3 GB with GPU support); later runs just start.
-rem To uninstall, delete this folder.
+rem To uninstall, delete this folder and the osu-gen shortcuts on the desktop and in the Start menu.
 setlocal
+title osu-gen
 cd /d "%~dp0"
+set "OSUGEN_DIR=%~dp0"
 set "UV_VERSION=0.13.9"
 set "UV_SHA256=edd61f7f5728a56cc62455386661860bdfc7bab65872f39b0c25bdcc1d8e1beb"
 set "TORCH_VERSION=2.10.0"
@@ -44,9 +46,16 @@ if errorlevel 1 goto fail
 copy /y requirements-app.txt ".venv\requirements.installed" >nul
 
 :run
+if not exist ".venv\shortcut.ok" call :shortcut
 "%PY%" -m src.v3.app %*
 if errorlevel 1 pause
 exit /b
+
+:shortcut
+rem Once per install: add an osu-gen shortcut to the desktop and the Start menu, so Windows search finds it too.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $w = New-Object -ComObject WScript.Shell; foreach ($f in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) { $s = $w.CreateShortcut((Join-Path $f 'osu-gen.lnk')); $s.TargetPath = Join-Path $env:OSUGEN_DIR 'start.bat'; $s.WorkingDirectory = $env:OSUGEN_DIR; $s.IconLocation = (Join-Path $env:OSUGEN_DIR 'src\v3\app\osu-gen.ico') + ',0'; $s.Description = 'osu-gen: turn a song into an osu! beatmap'; $s.Save() }; Write-Host 'Added an osu-gen shortcut to your desktop and Start menu.' } catch { Write-Host 'Could not add a desktop shortcut. You can always start osu-gen with start.bat.' }"
+echo ok> ".venv\shortcut.ok"
+exit /b 0
 
 :fail
 echo.

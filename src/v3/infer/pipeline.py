@@ -276,7 +276,7 @@ def generate(audio_path: Path, out_dir: Path, *, stars: float, ar: float, od: fl
               "candidates": [strip_text(c) for c in res["candidates"]], "selected": strip_text(best),
               "within_0.2_stars": bool(best and abs(best["stars"] - stars) <= 0.2), "models": M["runs"]}
     if best is not None:
-        osu_name = f"{(artist or 'Unknown')} - {title} (osu-v3) [{best['stars']:.2f}].osu".replace("/", "_")
+        osu_name = f"{(artist or 'Unknown')} - {title} (osu-gen) [{best['stars']:.2f}].osu".replace("/", "_")
         (out_dir / osu_name).write_text(best["text"], encoding="utf-8")
         with zipfile.ZipFile(out_dir / f"{title}-v3.osz", "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr(osu_name, best["text"])
