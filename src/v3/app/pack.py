@@ -25,7 +25,7 @@ PACK_VERSION = "v3-beta-1"
 # Hugging Face model repo the app downloads from, pinned to the commit holding this pack version (so a later
 # upload never changes what an existing install gets). The environment variables override both, e.g. for testing.
 PACK_REPO = os.environ.get("OSU_GEN_PACK_REPO", "anime-shh/osu-beatmap-generator-v3")
-PACK_REVISION = os.environ.get("OSU_GEN_PACK_REVISION", "a1cc08f93acc11d09a47b3aea3839ce0074899eb")
+PACK_REVISION = os.environ.get("OSU_GEN_PACK_REVISION", "eaa3e7e6e609b458848160a2b79f360d6c979300")
 STAGES = ("timing", "rhythm", "placement")
 TABLES = {"vocab.json": ("manifest", "vocab.json"), "audio_norm.json": ("cache", "audio_norm.json"),
           "meta.json": ("cache", "meta.json")}
