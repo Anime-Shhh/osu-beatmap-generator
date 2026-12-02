@@ -72,7 +72,8 @@ class TimingModel(nn.Module):
             x = torch.from_numpy(np.pad(audio_np[s:e], ((0, pad), (0, 0)))).to(device)[None]
             m = torch.zeros(1, n + pad, dtype=torch.bool, device=device)
             m[:, :n] = True
-            with torch.autocast(device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"):
+            with torch.autocast(device.type, dtype=torch.bfloat16,
+                                enabled=device.type == "cuda" and torch.cuda.get_device_capability(device)[0] >= 8):
                 lg, tp = self(x, m)
             p = torch.sigmoid(lg.float())[0, :n].cpu().numpy()
             win = np.minimum(1.0, np.minimum(np.arange(n) + 1, n - np.arange(n)) / max(1, overlap / 2)).astype(np.float32)

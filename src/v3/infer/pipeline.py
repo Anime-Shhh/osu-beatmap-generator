@@ -33,6 +33,18 @@ from src.v3.train.data import AUDIO_OFFSETS_MS, era_bucket
 SLOT_FRAC = np.asarray(SLOT_TICKS, np.float64) / TICKS
 
 
+def bf16_ok(device: torch.device) -> bool:
+    """bf16 autocast only where the GPU runs it natively (Ampere / RTX 30 and newer); older GPUs and CPU use fp32."""
+    return device.type == "cuda" and torch.cuda.get_device_capability(device)[0] >= 8
+
+
+def rhythm_kwargs(vocab: dict) -> dict:
+    """RhythmModel constructor arguments that come from the data vocabulary rather than the stage config."""
+    patterns = vocab["patterns"]
+    return {"patterns": patterns, "K": max(bin(m).count("1") for m in patterns), "n_dur": len(vocab["span_duration_ticks"]),
+            "n_sv": len(vocab["sv_classes"])}
+
+
 def load_stage(run: Path, cls, extra_kwargs=None):
     ckpt = torch.load(run / "best.pt", map_location="cpu", weights_only=False)
     binding = ckpt["binding"]
@@ -127,15 +139,31 @@ def load_models(rhythm_run: Path, placement_run: Path, timing_run: Path | None =
     gmodel, gb = load_stage(placement_run, PlacementModel)
     root = Path(gb["config"]["extra"]["data"])
     vocab = io.read_json(root / "manifest" / "vocab.json")
-    patterns = vocab["patterns"]
-    K = max(bin(m).count("1") for m in patterns)
-    rmodel, _ = load_stage(rhythm_run, RhythmModel, {"patterns": patterns, "K": K, "n_dur": len(vocab["span_duration_ticks"]),
-                                                      "n_sv": len(vocab["sv_classes"])})
+    rmodel, _ = load_stage(rhythm_run, RhythmModel, rhythm_kwargs(vocab))
     tmodel = load_stage(timing_run, TimingModel)[0].to(device) if timing_run is not None else None
     return {"device": device, "timing": tmodel, "rhythm": rmodel.to(device), "placement": gmodel.to(device),
             "norm": io.read_json(root / "cache" / "audio_norm.json"), "meta": io.read_json(root / "cache" / "meta.json"),
             "vocab": vocab, "runs": {"timing": str(timing_run) if timing_run else None, "rhythm": str(rhythm_run),
                                      "placement": str(placement_run)}}
+
+
+PACK_STAGES = {"timing": TimingModel, "rhythm": RhythmModel, "placement": PlacementModel}
+
+
+def load_pack(pack: Path, device=None) -> dict:
+    """Load a released model pack (see src.v3.app.pack): the same models and tables as load_models, from
+    safetensors weights and the copied data tables instead of training run directories."""
+    from safetensors.torch import load_file
+    device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    info = io.read_json(pack / "pack.json")
+    vocab = io.read_json(pack / "vocab.json")
+    models = {}
+    for name, cls in PACK_STAGES.items():
+        model = cls(**(rhythm_kwargs(vocab) if name == "rhythm" else {}), **info["stages"][name])
+        model.load_state_dict(load_file(str(pack / f"{name}.safetensors")))
+        models[name] = model.eval().to(device)
+    return {"device": device, **models, "norm": io.read_json(pack / "audio_norm.json"),
+            "meta": io.read_json(pack / "meta.json"), "vocab": vocab, "runs": {"pack": info["version"]}}
 
 
 # Added to R's slider logit when kinds are drawn (see RhythmModel.sample). Set from a sweep on 200 held-out val crops
@@ -178,7 +206,7 @@ def generate_candidates(M: dict, feats: np.ndarray, *, stars: float, ar: float, 
     vocab, rmodel, gmodel = M["vocab"], M["rhythm"], M["placement"]
     patterns = vocab["patterns"]
     gen = torch.Generator(device=device).manual_seed(seed)
-    with torch.no_grad(), torch.autocast(device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"):
+    with torch.no_grad(), torch.autocast(device.type, dtype=torch.bfloat16, enabled=bf16_ok(device)):
         state, logp = rmodel.sample(rhythm_batch(grid, nf, cond, n_rhythm, device), steps=48, cfg=cfg, generator=gen,
                                     pattern_temperature=pattern_temperature,
                                     slider_bias=SLIDER_BIAS if slider_bias is None else slider_bias)
@@ -191,7 +219,7 @@ def generate_candidates(M: dict, feats: np.ndarray, *, stars: float, ar: float, 
         if len(events) < 4:
             candidates.append({"rhythm": r, "error": "too few events"})
             continue
-        with torch.no_grad(), torch.autocast(device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"):
+        with torch.no_grad(), torch.autocast(device.type, dtype=torch.bfloat16, enabled=bf16_ok(device)):
             g = place_sample(gmodel, placement_batch(events, grid, nf, cond, sm, n_place, device), steps=32, generator=gen,
                              clear=declutter)
         for p in range(n_place):
@@ -225,9 +253,9 @@ def generate(audio_path: Path, out_dir: Path, *, stars: float, ar: float, od: fl
              timing_run: Path, rhythm_run: Path, placement_run: Path, n_rhythm: int = 4, n_place: int = 4,
              seed: int = 0, title: str = "", artist: str = "", era: int | None = None, cfg: float = 1.5,
              pattern_temperature: float | None = None, declutter: bool = True,
-             slider_bias: float | None = None) -> dict:
+             slider_bias: float | None = None, models: dict | None = None) -> dict:
     out_dir.mkdir(parents=True, exist_ok=False)
-    M = load_models(rhythm_run, placement_run, timing_run)
+    M = models or load_models(rhythm_run, placement_run, timing_run)
     data = audio_path.read_bytes()
     info = A.sniff(data)
     feats = A.features(A.decode(data), str(M["device"])).astype(np.float32)
@@ -261,9 +289,10 @@ def main():
     p.add_argument("--od", type=float, default=None)
     p.add_argument("--cs", type=float, default=4.0)
     p.add_argument("--hp", type=float, default=None)
-    p.add_argument("--timing", required=True)
-    p.add_argument("--rhythm", required=True)
-    p.add_argument("--placement", required=True)
+    p.add_argument("--timing", help="timing run dir (or use --pack)")
+    p.add_argument("--rhythm", help="rhythm run dir (or use --pack)")
+    p.add_argument("--placement", help="placement run dir (or use --pack)")
+    p.add_argument("--pack", help="released model pack dir (replaces --timing/--rhythm/--placement)")
     p.add_argument("--candidates", default="4x4")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--title", default="")
@@ -274,12 +303,15 @@ def main():
     p.add_argument("--no-declutter", action="store_true", help="skip pushing objects off earlier on-screen objects")
     p.add_argument("--slider-bias", type=float, default=None, help="R slider-logit shift (default: SLIDER_BIAS)")
     a = p.parse_args()
+    if not a.pack and not (a.timing and a.rhythm and a.placement):
+        p.error("give --pack or all of --timing/--rhythm/--placement")
+    models = load_pack(Path(a.pack)) if a.pack else None
     nr, ng = (int(x) for x in a.candidates.split("x"))
     s = a.stars
     rep = generate(Path(a.audio), Path(a.out), stars=s, ar=a.ar if a.ar is not None else min(9.5, s + 3.5),
                    od=a.od if a.od is not None else min(9.0, s + 3.0), cs=a.cs,
-                   hp=a.hp if a.hp is not None else min(7.0, s + 2.0), timing_run=Path(a.timing),
-                   rhythm_run=Path(a.rhythm), placement_run=Path(a.placement), n_rhythm=nr, n_place=ng, seed=a.seed,
+                   hp=a.hp if a.hp is not None else min(7.0, s + 2.0), timing_run=Path(a.timing or "."),
+                   rhythm_run=Path(a.rhythm or "."), placement_run=Path(a.placement or "."), models=models, n_rhythm=nr, n_place=ng, seed=a.seed,
                    title=a.title, artist=a.artist, era=a.era, cfg=a.cfg, pattern_temperature=a.pattern_temperature,
                    declutter=not a.no_declutter, slider_bias=a.slider_bias)
     print(json.dumps({k: v for k, v in rep.items() if k != "candidates"}, indent=1))

@@ -13,6 +13,29 @@ to within 0.06★ on average (two human charts for the same song differ by 0.28�
 
 > Output is a **draft for human review**. osu!'s Ranking Criteria prohibit generated hit objects and timing in Ranked maps.
 
+## Make a beatmap (Windows, beta)
+
+You need Windows 10 or 11 (64-bit). With an NVIDIA graphics card (GTX 16-series, RTX 20-series or newer, 4 GB or
+more) a difficulty takes about a minute; without one, or with an older card, the app runs on the CPU, several
+times slower.
+
+1. Download this repository: green **Code** button → **Download ZIP**, then extract it to a folder.
+2. Double-click **`start.bat`**. The first run installs Python, PyTorch and the app into that folder and downloads
+   the model: about 3.5 GB to download and 7 GB of disk with an NVIDIA GPU (about 1 GB and 2 GB without one). If
+   Windows shows "Windows protected your PC", click **More info → Run anyway**.
+3. A page opens in your browser. Drop in a song (mp3, ogg, wav, flac, m4a), check the title and artist, pick the
+   difficulties and click **Generate**.
+4. Click **Open in osu!**, or double-click the `.osz` in the `output` folder, to import the map.
+
+Later runs start in seconds. Everything runs on your computer; songs are never uploaded. To uninstall, delete the
+folder.
+
+- **Command line:** `start.bat generate "song.mp3" --difficulties Hard Insane Expert`. Presets are Easy, Normal,
+  Hard, Insane, Expert and Expert+; add `--stars 5.2` for any other rating.
+- **Linux / macOS:** `./start.sh` does the same (macOS runs on the CPU).
+- **Model weights** are downloaded from [Hugging Face](https://huggingface.co/anime-shh/osu-beatmap-generator-v3)
+  under CC BY-NC 4.0: free to use with credit, not for sale.
+
 ![v3 pipeline](docs/v3/architecture.png)
 
 ## Results (val300)
@@ -152,10 +175,15 @@ Built by Phase 0 ([src/v3/data](src/v3/data)) from public ranked-map archives.
 ## Usage
 
 ```bash
-# Inference: one difficulty; writes .osu, .osz and report.json
-python -m src.v3.infer.pipeline --audio song.mp3 --out out/song --stars 5.0 \
-    --timing runs/v3-timing-base --rhythm runs/v3-rhythm-base --placement runs/v3-placement-base \
+# Inference, one difficulty; writes .osu, .osz and report.json. --pack takes the released model pack
+# (python -m src.v3.app download fetches it); training run directories work too.
+python -m src.v3.infer.pipeline --audio song.mp3 --out out/song --stars 5.0 --pack models/v3-beta-1 \
     --title "Title" --artist "Artist"          # --candidates 4x4  --cfg 1.5  --seed 0
+#   or: --timing runs/v3-timing-base --rhythm runs/v3-rhythm-base --placement runs/v3-placement-base
+
+# Build the model pack from training runs (maintainers)
+python -m src.v3.app.pack export --timing runs/v3-timing-base --rhythm runs/v3-rhythm-base \
+    --placement runs/v3-placement-base --out models/v3-beta-1
 
 # Training a stage
 python -m src.v3.train.run rhythm --run-dir runs/v3-rhythm-base --data $V3_DATA_ROOT --budget-gpu-hours 40
@@ -164,8 +192,7 @@ python -m src.v3.train.run rhythm --run-dir runs/v3-rhythm-base --data $V3_DATA_
 python -m pytest tests/v3
 ```
 
-The trained checkpoints are not published yet, so the inference command needs access to them.
-Inference needs about 3.5 GB of GPU memory and takes 10–45 s per song on an L40S. It also runs on CPU, much
+Inference needs under 2 GB of GPU memory (1.0 GB peak allocation for a 3-minute song with 16 candidates). It also runs on CPU, much
 more slowly. The Slurm drivers in [scripts/amarel/v3](scripts/amarel/v3) cover Phase 0, training
 (`submit_training.sh`), evaluation (`submit_eval.sh`) and progress (`status.sh`).
 
@@ -178,6 +205,7 @@ more slowly. The Slurm drivers in [scripts/amarel/v3](scripts/amarel/v3) cover P
 | `src/v3/train` | trainer (`loop.py`), per-stage data and losses, pre-flight sweep |
 | `src/v3/infer` | tempo fit, legalizer, export, end-to-end pipeline |
 | `src/v3/eval` | val300 harness, metrics, song-grouped bootstrap |
+| `src/v3/app` | local app: model pack download, web page, command line |
 | `docs/v3` | architecture figure and evaluation results |
 | `scripts/amarel/v3` | Slurm drivers for data, training, evaluation |
 
@@ -237,4 +265,7 @@ Open items:
 ## License
 
 The code is released under the [MIT License](LICENSE). Copies and substantial portions must keep the copyright
-notice. Trained weights, training data and audio are not part of this repository.
+notice. The trained weights are published separately on
+[Hugging Face](https://huggingface.co/anime-shh/osu-beatmap-generator-v3) under
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (non-commercial, with credit). Training data and
+audio are not distributed.

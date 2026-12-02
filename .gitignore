@@ -23,3 +23,7 @@ venv/
 # The patterns above are unanchored, so they also match the v3 source packages: keep those.
 !src/v3/data/
 !src/v3/models/
+
+# Local app: downloaded tools, Python env, model pack (models/ above) and generated maps
+tools/
+output/
