@@ -79,6 +79,7 @@ function renderLevels() {
     li.tabIndex = 0;
     li.setAttribute("role", "checkbox");
     li.setAttribute("aria-checked", String(lv.on));
+    li.setAttribute("aria-label", `${lv.name}, ${lv.stars.toFixed(1)} stars${lv.custom ? ", custom" : ""}`);
     const icon = document.createElement("span"); icon.className = "diff-icon";
     const name = document.createElement("span"); name.className = "diff-name"; name.textContent = lv.name;
     const x = document.createElement("button");
@@ -98,6 +99,7 @@ function renderLevels() {
     li.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggle(); } });
     list.append(li);
   });
+  store("levels", JSON.stringify(state.levels.map(({ name, stars, on, custom }) => ({ name, stars, on, custom }))));
   const n = enabledLevels().length;
   $("#count").textContent = n ? `${n} selected` : "none selected";
   updateGo();
@@ -346,6 +348,7 @@ async function openPreview(index) {
   $("#player-name").textContent = row.name;
   const p = pill(row.stars, `${row.stars.toFixed(2)}★`); p.id = "player-pill";
   $("#player-pill").replaceWith(p);
+  scrollTo({ top: 0 });
   document.body.classList.add("previewing");
   $("#player").hidden = false;
   audio.play().catch(() => syncPlayButton());
@@ -393,9 +396,23 @@ addEventListener("keydown", (e) => {
     chip.textContent = info.gpu ? info.device.replace(/^GPU: (NVIDIA )?(GeForce )?/, "GPU · ") : `${info.device} · slower`;
     chip.classList.add(info.gpu ? "gpu" : "cpu");
     state.levels = info.presets.map((p) => ({ name: p.name, stars: p.stars, on: p.on, custom: false }));
+    try {     // restore the last choices: which presets were on, and any custom difficulties
+      const saved = JSON.parse(recall("levels") || "[]");
+      for (const s of saved) {
+        const preset = state.levels.find((l) => !l.custom && l.name === s.name);
+        if (preset && !s.custom) preset.on = !!s.on;
+        else if (s.custom && typeof s.name === "string" && !checkStars(String(s.stars))
+                 && !state.levels.some((l) => l.name.toLowerCase() === s.name.toLowerCase()))
+          state.levels.push({ name: s.name.slice(0, info.name_max), stars: Number(s.stars), on: !!s.on, custom: true });
+      }
+      state.levels.sort((a, b) => a.stars - b.stars);
+      while (enabledLevels().length > info.max_levels) enabledLevels().pop().on = false;
+    } catch { /* nothing saved */ }
     $("#creator").value = recall("creator");
     renderLevels();
+    requestAnimationFrame(() => document.body.classList.add("ready"));
   } catch (err) {
+    document.body.classList.add("ready");
     setError($("#setup-error"), `Could not reach the app: ${err.message}. Is its window still open?`);
   }
 })();
