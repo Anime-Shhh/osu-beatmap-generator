@@ -74,6 +74,7 @@ def rhythm_batch(grid, norm_feats, cond, n, device):
     for k in ("stars", "ar", "od", "cs", "hp", "bpm", "sm"):
         b[k] = torch.full((n,), float(cond[k]), device=device)
     b["era"] = torch.full((n,), int(cond["era"]), dtype=torch.long, device=device)
+    b["mapper"] = torch.full((n,), int(cond.get("mapper", 0)), dtype=torch.long, device=device)
     return b
 
 
@@ -104,6 +105,7 @@ def placement_batch(events, grid, norm_feats, cond, sm, n, device):
     b["sm"] = torch.full((n,), float(sm), device=device)
     b["era"] = torch.full((n,), int(cond["era"]), dtype=torch.long, device=device)
     b["source"] = torch.zeros(n, dtype=torch.long, device=device)       # always generate in human mode
+    b["mapper"] = torch.full((n,), int(cond.get("mapper", 0)), dtype=torch.long, device=device)
     return b
 
 
@@ -183,7 +185,8 @@ def generate_candidates(M: dict, feats: np.ndarray, *, stars: float, ar: float, 
                         era: int | None = None, red_lines=None, n_rhythm: int = 4, n_place: int = 4, seed: int = 0,
                         cfg: float = 1.5, title: str = "", artist: str = "", audio_name: str = "audio.mp3",
                         pattern_temperature: float | None = None, declutter: bool = True,
-                        slider_bias: float | None = None, progress=None) -> dict:
+                        slider_bias: float | None = None, sm: float | None = None, mapper: int = 0,
+                        progress=None) -> dict:
     """Raw (un-normalized) features [T, 130] -> every exported, re-checked candidate plus the selection.
 
     ``red_lines`` (audio-time RedLine list) replaces the timing model: the oracle-grid evaluation mode.
@@ -202,9 +205,10 @@ def generate_candidates(M: dict, feats: np.ndarray, *, stars: float, ar: float, 
     else:
         lines = [RedLineFit(float(l.time_ms), float(l.beat_ms), int(l.meter)) for l in red_lines]
     grid = build_grid([RedLine(l.time_ms, l.beat_ms, l.meter) for l in lines], 0.0, len(feats) * A.FRAME_MS)
-    sm = M["meta"]["slider_multiplier_by_star"].get(str(min(int(stars), 9)), 1.4)
+    if sm is None:
+        sm = M["meta"]["slider_multiplier_by_star"].get(str(min(int(stars), 9)), 1.4)
     cond = {"stars": stars, "ar": ar, "od": od, "cs": cs, "hp": hp, "bpm": main_bpm(lines, region), "sm": sm,
-            "era": resolve_era(M["meta"], era)}
+            "era": resolve_era(M["meta"], era), "mapper": int(mapper)}
     tick(0.05)
     vocab, rmodel, gmodel = M["vocab"], M["rhythm"], M["placement"]
     patterns = vocab["patterns"]

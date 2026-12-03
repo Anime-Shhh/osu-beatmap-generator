@@ -37,6 +37,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--teacher-p", type=float, default=0.3, help="placement only: teacher-variant swap probability")
     p.add_argument("--val-charts", type=int, default=32)
     p.add_argument("--no-bf16", action="store_true")
+    p.add_argument("--mappers", action="store_true", help="condition on the mapper (manifest/mappers.json)")
+    p.add_argument("--init-from", default="", help="start from this checkpoint's EMA weights (fine-tuning); "
+                                                    "parameters it lacks keep their initialisation")
     return p
 
 
@@ -48,17 +51,19 @@ def main(argv=None):
         raise SystemExit(f"Phase 0 gates did not mark '{a.stage}' ready_for_training: {ready}")
     if a.stage == "rhythm":
         from src.v3.train.stage_rhythm import RhythmStage
-        stage, mode = RhythmStage(root, a.size, a.seed, a.val_charts), "max"
+        stage, mode = RhythmStage(root, a.size, a.seed, a.val_charts, mappers=a.mappers), "max"
     elif a.stage == "placement":
         from src.v3.train.stage_placement import PlacementStage
-        stage, mode = PlacementStage(root, a.size, a.seed, a.val_charts, teacher_p=a.teacher_p), "min"
+        stage, mode = PlacementStage(root, a.size, a.seed, a.val_charts, teacher_p=a.teacher_p,
+                                     mappers=a.mappers), "min"
     else:
         from src.v3.train.stage_timing import TimingStage
         stage, mode = TimingStage(root, a.size, a.seed, a.val_charts), "max"
     cfg = TrainConfig(run_dir=a.run, max_steps=a.max_steps, batch_size=a.batch, accum=a.accum, lr=a.lr,
                       warmup=a.warmup, val_every=a.val_every, log_every=a.log_every, num_workers=a.workers,
                       seed=a.seed, select_mode=mode, bf16=not a.no_bf16,
-                      extra={"stage": a.stage, "data": str(root), "budget_gpu_hours": a.budget_gpu_hours})
+                      extra={"stage": a.stage, "data": str(root), "budget_gpu_hours": a.budget_gpu_hours,
+                             **({"init_from": a.init_from} if a.init_from else {})})
     Trainer(stage, cfg).fit()
 
 

@@ -201,6 +201,11 @@ class ServerTest(unittest.TestCase):
         self.assertIn("outside", self.c.post("/api/generate", json=bad, headers=self.h).json()["detail"])
         r = self.c.post("/api/song", files={"file": ("x.exe", b"MZ", "application/octet-stream")}, headers=self.h)
         self.assertEqual(r.status_code, 400)
+        bad = {"song": "nope", "levels": [{"name": "", "stars": "4.5"}], "options": {"cs": "9"}}
+        self.assertIn("Circle size", self.c.post("/api/generate", json=bad, headers=self.h).json()["detail"])
+        opts = self.c.get("/api/info").json()["options"]
+        self.assertEqual((opts["numeric"]["cs"]["min"], opts["sliders"]), (2.0, ["fewer", "normal", "more"]))
+        self.assertEqual(len(opts["eras"]), 8)
 
     @unittest.skipUnless(HAS_FFMPEG, "ffmpeg not found")
     def test_uploads_are_checked_and_tags_read(self):

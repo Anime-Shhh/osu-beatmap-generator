@@ -43,7 +43,8 @@ def out_of_bounds(hp, pts, kind, tol: float = 1.0):
 
 class PlacementModel(nn.Module):
     def __init__(self, *, d: int = 512, depth: int = 12, heads: int = 8, audio_dim: int = 130, audio_feat: int = 48,
-                 frontend_width: int = 128, cond_dim: int = 256, n_scal: int = 6, dropout: float = 0.1):
+                 frontend_width: int = 128, cond_dim: int = 256, n_scal: int = 6, dropout: float = 0.1,
+                 n_mappers: int = 0):
         super().__init__()
         self.frontend = ConvFrontend(audio_dim, frontend_width, audio_feat, depth=5)
         self.audio_in = nn.Linear(5 * audio_feat, d)
@@ -56,6 +57,10 @@ class PlacementModel(nn.Module):
         self.cond_scalars = nn.ModuleDict({k: FourierScalar(cond_dim) for k in ("stars", "ar", "od", "cs", "hp", "sm")})
         self.era_embed = nn.Embedding(10, cond_dim)
         self.source_embed = nn.Embedding(3, cond_dim)                         # human, teacher, null
+        self.n_mappers = n_mappers                                            # style; 0 = unknown/none
+        if n_mappers:
+            self.mapper_embed = nn.Embedding(n_mappers + 1, cond_dim)
+            nn.init.zeros_(self.mapper_embed.weight)                          # fine-tune starts as the base model
         self.backbone = Backbone(d, depth, heads, cond_dim, dropout, rope_base=1000.0)
         self.out = nn.Linear(d, STATE)
         nn.init.zeros_(self.out.weight)
@@ -72,7 +77,14 @@ class PlacementModel(nn.Module):
         source = batch["source"]
         if "source" in keep:
             source = torch.where(keep["source"], source, torch.full_like(source, 2))
-        return c + self.era_embed(era) + self.source_embed(source)
+        c = c + self.era_embed(era) + self.source_embed(source)
+        if self.n_mappers:
+            mapper = batch.get("mapper")
+            mapper = torch.zeros_like(era) if mapper is None else mapper.clamp(0, self.n_mappers)
+            if "mapper" in keep:
+                mapper = torch.where(keep["mapper"], mapper, torch.zeros_like(mapper))
+            c = c + self.mapper_embed(mapper)
+        return c
 
     def encode(self, batch, audio_keep=None):
         feats = self.frontend(batch["audio"])

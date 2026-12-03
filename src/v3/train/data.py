@@ -17,6 +17,7 @@ import numpy as np
 import torch
 
 from src.v3.common import io
+from src.v3.data import mappers as MAPPERS
 from src.v3.data.audio import FRAME_MS
 from src.v3.data.grid import SLOT_TICKS, TICKS
 from src.v3.train.loop import sample_rng
@@ -108,8 +109,9 @@ def era_bucket(set_id, cuts: list[float]) -> int:
     return int(np.searchsorted(cuts, float(set_id or 0)))
 
 
-def cond_vector(row: dict[str, Any], cuts: list[float], bpm: float | None = None) -> dict[str, float]:
-    return {"stars": float(row.get("stars") or 0.0), "ar": float(row["ar"]), "od": float(row["od"]),
+def cond_vector(row: dict[str, Any], cuts: list[float], bpm: float | None = None,
+                mapper_of: dict[str, int] | None = None) -> dict[str, float]:
+    return {"mapper": int((mapper_of or {}).get(row.get("chart_sha256"), 0)),"stars": float(row.get("stars") or 0.0), "ar": float(row["ar"]), "od": float(row["od"]),
             "cs": float(row["cs"]), "hp": float(row["hp"]), "era": era_bucket(row.get("beatmap_set_id"), cuts),
             "bpm": float(bpm if bpm is not None else (row.get("main_bpm") or 120.0)),
             "sm": float(row.get("slider_multiplier") or 1.4)}
@@ -130,6 +132,7 @@ class RhythmData(torch.utils.data.Dataset):
         self.K = int(max(bin(int(m)).count("1") for m in vocab["patterns"]))
         self.n_dur, self.n_sv = len(vocab["span_duration_ticks"]), len(vocab["sv_classes"])
         self.meta = io.read_json(root / "cache" / "meta.json")
+        self.mapper_of = (MAPPERS.load(root) or {}).get("charts", {})
         groups = collections.defaultdict(list)
         self.siblings = collections.defaultdict(list)
         for i, r in enumerate(self.rows):
@@ -224,7 +227,7 @@ class RhythmData(torch.utils.data.Dataset):
             "beat_pos": np.arange(s, e, dtype=np.float32), "bim": beats["bim"][s:e].astype(np.int64),
             "pattern": beats["pattern"][s:e].astype(np.int64), "sv": beats["sv"][s:e].astype(np.int64),
             "attrs": attrs, "salience": self.salience(row_idx, s, e),
-            "cond": cond_vector(row, self.meta["era_cuts_set_id"], bpm),
+            "cond": cond_vector(row, self.meta["era_cuts_set_id"], bpm, self.mapper_of),
         }
 
 
@@ -246,6 +249,7 @@ class PlacementData(torch.utils.data.Dataset):
         self.store = FieldStore(root / "cache" / "placement")
         self.audio = Audio(root)
         self.meta = io.read_json(root / "cache" / "meta.json")
+        self.mapper_of = (MAPPERS.load(root) or {}).get("charts", {})
         groups = collections.defaultdict(list)
         for i, r in enumerate(self.rows):
             groups[r["group"]].append(i)
@@ -308,7 +312,8 @@ class PlacementData(torch.utils.data.Dataset):
                 "bim": np.clip(o["bim"], 0, 15).astype(np.int64), "scal": scal, "beat_pos": beat_pos,
                 "length": np.where(kind == 1, o["length"], 0.0).astype(np.float32),
                 "head": head, "path": path, "m_head": m_head, "m_path": m_path,
-                "cond": cond_vector(row, self.meta["era_cuts_set_id"]) | {"source": 1 if teacher else 0},
+                "cond": cond_vector(row, self.meta["era_cuts_set_id"], mapper_of=self.mapper_of)
+                        | {"source": 1 if teacher else 0},
                 "time_ms": t.astype(np.float64)}
 
 
@@ -334,6 +339,7 @@ def collate_placement(items: list[dict[str, Any]]) -> dict[str, torch.Tensor]:
         out[key] = torch.tensor([it["cond"][key] for it in items], dtype=torch.float32)
     out["era"] = torch.tensor([it["cond"]["era"] for it in items], dtype=torch.long)
     out["source"] = torch.tensor([it["cond"]["source"] for it in items], dtype=torch.long)
+    out["mapper"] = torch.tensor([it["cond"].get("mapper", 0) for it in items], dtype=torch.long)
     return out
 
 
@@ -358,4 +364,5 @@ def collate_rhythm(items: list[dict[str, Any]]) -> dict[str, torch.Tensor]:
     for key in ("stars", "ar", "od", "cs", "hp", "bpm", "sm"):
         out[key] = torch.tensor([it["cond"][key] for it in items], dtype=torch.float32)
     out["era"] = torch.tensor([it["cond"]["era"] for it in items], dtype=torch.long)
+    out["mapper"] = torch.tensor([it["cond"].get("mapper", 0) for it in items], dtype=torch.long)
     return out

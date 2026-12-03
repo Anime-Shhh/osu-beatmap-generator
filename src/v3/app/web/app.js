@@ -231,7 +231,73 @@ function buildRequest() {
     quality: document.querySelector("input[name=quality]:checked").value,
     seed: seedText ? Number(seedText) : null,
     background: state.background,
+    options: readOptions(true),
   };
+}
+
+/* ---------- advanced style settings ---------- */
+const SHORT = { ar: "AR", od: "OD", hp: "HP", cs: "CS", sv: "Slider vel." };
+function checkOption(key, text) {
+  const spec = state.info.options.numeric[key];
+  if (!text) return "";
+  if (!/^\d+(\.\d)?$/.test(text)) return `${spec.label}: use a number with at most one decimal`;
+  const v = Number(text);
+  if (v < spec.min || v > spec.max) return `${spec.label} must be between ${spec.min.toFixed(1)} and ${spec.max.toFixed(1)}`;
+  return "";
+}
+function readOptions(strict) {
+  const out = { era: $("#opt-era").value || null, sliders: document.querySelector("input[name=sliders]:checked").value };
+  for (const key of Object.keys(state.info.options.numeric)) {
+    const text = $(`#opt-${key}`).value.trim();
+    const bad = checkOption(key, text);
+    if (bad && strict) throw new Error(bad);
+    out[key] = text || null;
+  }
+  return out;
+}
+function validateOptions() {
+  let message = "";
+  for (const key of Object.keys(state.info.options.numeric)) {
+    const input = $(`#opt-${key}`), bad = checkOption(key, input.value.trim());
+    input.classList.toggle("bad", !!bad);
+    message = message || bad;
+  }
+  const hint = $("#adv-hint");
+  hint.textContent = message || "Blank = automatic, set from each difficulty's star rating. Values apply to every difficulty.";
+  hint.classList.toggle("bad", !!message);
+  try { store("options", JSON.stringify(readOptions(false))); } catch { /* not ready */ }
+}
+function setupOptions(info) {
+  const era = $("#opt-era");
+  info.options.eras.slice(0, -1).forEach((label) => era.add(new Option(label, label)));
+  const box = $("#opt-numbers");
+  for (const [key, spec] of Object.entries(info.options.numeric)) {
+    const label = document.createElement("label");
+    label.title = `${spec.label}, ${spec.min.toFixed(1)} to ${spec.max.toFixed(1)}`;
+    label.append(SHORT[key] || key);
+    const input = document.createElement("input");
+    Object.assign(input, { id: `opt-${key}`, inputMode: "decimal", placeholder: "auto", autocomplete: "off" });
+    input.setAttribute("aria-label", label.title);
+    input.addEventListener("input", validateOptions);
+    label.append(input);
+    box.append(label);
+  }
+  era.addEventListener("change", validateOptions);
+  document.querySelectorAll("input[name=sliders]").forEach((r) => r.addEventListener("change", validateOptions));
+  $("#adv-reset").addEventListener("click", () => {
+    era.value = "";
+    document.querySelector("input[name=sliders][value=normal]").checked = true;
+    box.querySelectorAll("input").forEach((i) => { i.value = ""; });
+    validateOptions();
+  });
+  try {       // restore the last settings
+    const saved = JSON.parse(recall("options") || "{}");
+    if (saved.era && info.options.eras.includes(saved.era)) era.value = saved.era;
+    const s = document.querySelector(`input[name=sliders][value="${saved.sliders}"]`);
+    if (s) s.checked = true;
+    for (const key of Object.keys(info.options.numeric)) if (typeof saved[key] === "string") $(`#opt-${key}`).value = saved[key];
+  } catch { /* nothing saved */ }
+  validateOptions();
 }
 async function start(request) {
   setError($("#setup-error"), ""); setError($("#done-error"), "");
@@ -493,6 +559,7 @@ function restarting() {
       while (enabledLevels().length > info.max_levels) enabledLevels().pop().on = false;
     } catch { /* nothing saved */ }
     $("#creator").value = recall("creator");
+    setupOptions(info);
     renderLevels();
     requestAnimationFrame(() => document.body.classList.add("ready"));
   } catch (err) {

@@ -8,11 +8,12 @@ import torch
 import torch.nn.functional as F
 
 from src.v3.common import io
+from src.v3.data import mappers as MAPPERS
 from src.v3.models.placement import PlacementModel, pack, sample, state_mask, to_pixels, exits, unpack, out_of_bounds
 from src.v3.train.data import DATA_ROOT, PlacementData, collate_placement
 from src.v3.train.loop import sample_rng
 
-COND_KEEP = {"stars": 0.9, "ar": 0.7, "od": 0.7, "cs": 0.8, "hp": 0.7, "sm": 0.8, "era": 0.7, "source": 0.9}
+COND_KEEP = {"mapper": 0.6, "stars": 0.9, "ar": 0.7, "od": 0.7, "cs": 0.8, "hp": 0.7, "sm": 0.8, "era": 0.7, "source": 0.9}
 AUX_W = 0.1
 
 
@@ -41,8 +42,9 @@ def geometry_stats(hp: np.ndarray, kind: np.ndarray, time_ms: np.ndarray) -> dic
 
 class PlacementStage:
     def __init__(self, root: Path = DATA_ROOT, size: str = "base", seed: int = 0, val_charts: int = 32,
-                 teacher_p: float = 0.3, max_objects: int = 512):
+                 teacher_p: float = 0.3, max_objects: int = 512, mappers: bool = False):
         self.root, self.size, self.seed, self.val_n = Path(root), size, seed, val_charts
+        self.mappers = len(MAPPERS.load(self.root)["names"]) if mappers else 0
         self.teacher_p, self.max_objects = teacher_p, max_objects
         self.train = PlacementData(self.root, "train", max_objects=max_objects, seed=seed, teacher_p=teacher_p)
 
@@ -50,7 +52,7 @@ class PlacementStage:
         return {"tiny": dict(d=128, depth=2, heads=4, frontend_width=64, cond_dim=64),
                 "small": dict(d=384, depth=8, heads=6),
                 "base": dict(d=512, depth=12, heads=8),
-                "large": dict(d=768, depth=16, heads=12)}[self.size]
+                "large": dict(d=768, depth=16, heads=12)}[self.size] | ({"n_mappers": self.mappers} if self.mappers else {})
 
     def build_model(self):
         return PlacementModel(**self.model_kwargs())
@@ -64,7 +66,8 @@ class PlacementStage:
     def binding(self):
         return {"stage": "placement", "size": self.size, "model": self.model_kwargs(), "teacher_p": self.teacher_p,
                 "max_objects": self.max_objects,
-                "manifest": io.sha256_file(self.root / "manifest" / "charts.jsonl")}
+                "manifest": io.sha256_file(self.root / "manifest" / "charts.jsonl"),
+                **({"mappers": io.sha256_file(self.root / "manifest" / "mappers.json")} if self.mappers else {})}
 
     def loss(self, model, batch, step):
         raw = model.module if hasattr(model, "module") else model

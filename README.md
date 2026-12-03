@@ -19,7 +19,8 @@ Two ways to run it, both free:
 
 - **In your browser, nothing to install:** [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Anime-Shhh/osu-gen/blob/main/notebooks/osu-gen-colab.ipynb)
   It runs on Google's free GPU, so it works on any computer (Mac, AMD, laptops). Click **Runtime → Run all**,
-  upload a song, and the `.osz` downloads. You need a Google account. Setup takes about 2 minutes per session.
+  upload a song, and the `.osz` downloads. You need a Google account. Setup takes under a minute per session, and
+  on the free T4 GPU a difficulty takes about 50 seconds (four difficulties of a full song: about 3 minutes).
 - **The Windows app:** faster after the first install, private (songs never leave your PC), one-click import into
   osu!, and it updates itself. Instructions below.
 
@@ -50,9 +51,14 @@ folder and the two osu-gen shortcuts.
   is one anonymous request to GitHub at startup; set `OSU_GEN_NO_UPDATE_CHECK=1` to turn it off.
 - **Options:** besides the presets you can add your own difficulties (any name, 1.0 to 8.0★), set the mapper name,
   add a background image, and preview each difficulty in the browser before importing it.
+- **Style (Map details → Style):** which era the map should feel like (2007–2011 up to today: older eras have fewer
+  sliders and tighter spacing), fewer or more sliders (about 27% / 37% / 55%), and AR, OD, HP, circle size and slider
+  velocity. Everything defaults to automatic; the models were trained with these values, so they shape the map
+  itself, not only the file's settings (a bigger circle size gives tighter spacing, faster sliders longer jumps).
 - **Command line:** `start.bat generate "song.mp3" --difficulties Hard Insane Expert`. Presets are Easy, Normal,
   Hard, Insane, Expert and Expert+; add `--stars 5.2` for any other rating, `--creator NAME` and
-  `--background image.jpg` for the map's details.
+  `--background image.jpg` for the map's details, and `--era 2014 --sliders more --cs 4.5 --sv 1.8` (also `--ar`,
+  `--od`, `--hp`) for style.
 - **Linux / macOS:** `./start.sh` does the same (macOS runs on the CPU).
 - **Problems or feedback:** [open an issue](https://github.com/Anime-Shhh/osu-gen/issues/new/choose). There are forms
   for bugs and for map quality.

@@ -10,6 +10,7 @@ import torch
 import torch.nn.functional as F
 
 from src.v3.common import io
+from src.v3.data import mappers as MAPPERS
 from src.v3.data.audio import FRAME_MS
 from src.v3.data.grid import SLOT_TICKS
 from src.v3.eval.match import onset_scores, short_pair_recall
@@ -19,13 +20,14 @@ from src.v3.train.loop import sample_rng
 
 SPAN_MASK_P = 0.25
 AUDIO_DROP = 0.10
-COND_KEEP = {"stars": 0.9, "ar": 0.7, "od": 0.7, "cs": 0.7, "hp": 0.7, "bpm": 0.8, "era": 0.7}
+COND_KEEP = {"mapper": 0.6, "stars": 0.9, "ar": 0.7, "od": 0.7, "cs": 0.7, "hp": 0.7, "bpm": 0.8, "era": 0.7}
 
 
 class RhythmStage:
     def __init__(self, root: Path = DATA_ROOT, size: str = "base", seed: int = 0, val_charts: int = 32,
-                 max_beats: int = 384):
+                 max_beats: int = 384, mappers: bool = False):
         self.root, self.size, self.seed, self.val_n, self.max_beats = Path(root), size, seed, val_charts, max_beats
+        self.mappers = len(MAPPERS.load(self.root)["names"]) if mappers else 0
         self.train = RhythmData(self.root, "train", max_beats=max_beats, seed=seed)
         self.vocab = io.read_json(self.root / "manifest" / "vocab.json")
 
@@ -34,7 +36,7 @@ class RhythmStage:
                  "small": dict(d=384, depth=8, heads=6, frontend_width=128),
                  "base": dict(d=512, depth=12, heads=8, frontend_width=192),
                  "large": dict(d=768, depth=16, heads=12, frontend_width=256)}
-        return sizes[self.size]
+        return sizes[self.size] | ({"n_mappers": self.mappers} if self.mappers else {})
 
     def build_model(self):
         return RhythmModel(self.vocab["patterns"], self.train.K, self.train.n_dur, self.train.n_sv,
@@ -49,7 +51,8 @@ class RhythmStage:
     def binding(self):
         return {"stage": "rhythm", "size": self.size, "model": self.model_kwargs(), "max_beats": self.max_beats,
                 "manifest": io.sha256_file(self.root / "manifest" / "charts.jsonl"),
-                "vocab": io.sha256_file(self.root / "manifest" / "vocab.json")}
+                "vocab": io.sha256_file(self.root / "manifest" / "vocab.json"),
+                **({"mappers": io.sha256_file(self.root / "manifest" / "mappers.json")} if self.mappers else {})}
 
     # --------------------------------------------------------------- loss
     def loss(self, model, batch, step):

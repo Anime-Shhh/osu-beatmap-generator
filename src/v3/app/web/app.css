@@ -289,6 +289,24 @@ details.more summary span { color: var(--ink-faint); font-weight: 400; font-size
 .bg-text { display: grid; gap: 2px; font-size: 13px; color: var(--ink-dim); justify-items: start; min-width: 0; }
 .bg-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .seg-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.seg-row.three { grid-template-columns: repeat(3, 1fr); }
+.seg-row.three span { text-align: center; padding: 8px 6px; }
+.adv { display: grid; gap: 14px; padding-top: 14px; border-top: 1px dashed var(--panel-edge); }
+.adv-head { display: flex; align-items: baseline; justify-content: space-between; }
+.adv-head .label { font: 800 italic 14px/1 var(--display); color: var(--ink); letter-spacing: .01em; }
+.fields.five { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.fields.five label { gap: 4px; font-size: 11.5px; }
+.fields.five input { padding: 9px 8px; text-align: center; }
+.fields.five input.bad { border-color: var(--bad); }
+select {
+  width: 100%; font: 15px/1.3 var(--text); color: var(--ink); background: var(--field); border: 1px solid transparent;
+  border-radius: 9px; padding: 10px 12px; appearance: none; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink-dim) 50%), linear-gradient(135deg, var(--ink-dim) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat;
+}
+select:focus { outline: none; border-color: var(--pink); }
+select option { background: #1e1a29; color: var(--ink); }
+@media (max-width: 600px) { .fields.five { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .seg-row label { display: block; cursor: pointer; }
 .seg-row input { position: absolute; opacity: 0; pointer-events: none; }
 .seg-row span {

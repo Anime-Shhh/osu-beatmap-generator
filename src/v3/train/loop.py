@@ -246,6 +246,17 @@ class Trainer:
         np.random.seed(cfg.seed + 1000 * self.rank)
         random.seed(cfg.seed + 1000 * self.rank)
         self.raw = self.stage.build_model().to(self.device)
+        if cfg.extra.get("init_from"):
+            # Fine-tuning: start from another run's EMA weights. Only parameters that run lacked (e.g. a new
+            # conditioning embedding) may be missing; a resume below replaces all of this anyway.
+            src = torch.load(cfg.extra["init_from"], map_location="cpu", weights_only=False)
+            missing, unexpected = self.raw.load_state_dict(src["ema"], strict=False)
+            if unexpected or any(not k.startswith("mapper_embed") for k in missing):
+                raise RuntimeError(f"init_from mismatch: missing {missing}, unexpected {unexpected}")
+            if self.is_main:
+                print(f"[train] initialised from {cfg.extra['init_from']} (step {src.get('step')}); new: {missing}",
+                      flush=True)
+            del src
         self.ema = copy.deepcopy(self.raw).eval().requires_grad_(False)
         model = self.raw
         if self.world > 1:

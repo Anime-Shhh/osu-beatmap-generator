@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from src.v3.app import pack as P
+from src.v3.app.engine_options import NUMERIC, SLIDERS
 
 OUTPUT = P.REPO_ROOT / "output"
 
@@ -35,6 +36,11 @@ def main(argv=None):
     g.add_argument("--creator", default="", help="mapper name shown in osu! (default osu-gen)")
     g.add_argument("--background", type=Path, default=None, help="background image for the map")
     g.add_argument("--quality", choices=["best", "fast"], default="best")
+    adv = g.add_argument_group("advanced (default: automatic)")
+    for k, (label, lo, hi) in NUMERIC.items():
+        adv.add_argument(f"--{k}", default=None, help=f"{label}, {lo:.1f} to {hi:.1f}")
+    adv.add_argument("--era", default=None, help="year the map should feel like, e.g. 2014 (2007 to now)")
+    adv.add_argument("--sliders", default=None, choices=list(SLIDERS), help="slider amount")
     g.add_argument("--seed", type=int, default=None)
     g.add_argument("--out", type=Path, default=OUTPUT)
     sub.add_parser("download", help="download and verify the model, then exit")
@@ -67,6 +73,7 @@ def main(argv=None):
         try:
             res = engine.generate(a.song, a.out, title=a.title or title, artist=a.artist or artist, levels=levels,
                                   quality=a.quality, seed=a.seed, creator=a.creator, background=a.background,
+                                  options={k: getattr(a, k) for k in (*NUMERIC, "era", "sliders")},
                                   progress=lambda f, m: print(f"[{f:4.0%}] {m}", flush=True))
         except ValueError as error:
             sys.exit(str(error))

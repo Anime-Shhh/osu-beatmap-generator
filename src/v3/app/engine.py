@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from src.v3.app.engine_options import ERAS, NUMERIC, SLIDERS, parse_options  # noqa: F401
 from src.v3.data import audio as A
 from src.v3.infer.pipeline import generate_candidates, load_pack
 
@@ -249,11 +250,12 @@ class Engine:
 
     def generate(self, audio: Path, out_dir: Path, *, title: str, artist: str, levels, quality: str = "best",
                  seed: int | None = None, creator: str = "", background: Path | None = None,
-                 progress=None) -> Result:
+                 options: dict | None = None, progress=None) -> Result:
         """levels: (difficulty name or '', target stars). progress(fraction, message) is called between steps."""
         t0 = time.time()
         say = progress or (lambda f, m: None)
         levels = parse_levels(levels)
+        opts = parse_options(options)
         if quality not in QUALITY:
             raise ValueError(f"quality must be one of {list(QUALITY)}")
         seed = int(seed) if seed is not None and seed >= 0 else int(np.random.default_rng().integers(0, 2**31 - 1))
@@ -292,8 +294,11 @@ class Engine:
             msg = f"Mapping {label}, {i + 1} of {len(levels)}"
             start, span = 0.04 + 0.94 * i / len(levels), 0.94 / len(levels)
             say(start, msg)
-            out = generate_candidates(self.M, feats, stars=stars, **settings_for(stars), n_rhythm=n_r, n_place=n_p,
+            game = settings_for(stars) | {k: opts[k] for k in ("ar", "od", "hp", "cs") if k in opts}
+            out = generate_candidates(self.M, feats, stars=stars, **game, n_rhythm=n_r, n_place=n_p,
                                       seed=seed + 1000 * i, title=title, artist=artist, audio_name="audio.mp3",
+                                      sm=opts.get("sv"), era=opts.get("era"),
+                                      slider_bias=SLIDERS[opts["sliders"]] if "sliders" in opts else None,
                                       progress=lambda f, s=start, m=msg: say(s + span * f, m))
             res.bpm = round(out["cond"]["bpm"], 2)
             best = out["best"]

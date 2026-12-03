@@ -23,7 +23,8 @@ ATTRS = ("kind", "dur", "spans", "nc", "stack")
 class RhythmModel(nn.Module):
     def __init__(self, patterns: list[int], K: int, n_dur: int, n_sv: int, *, spinner_beats: int = 32,
                  d: int = 512, depth: int = 12, heads: int = 8, audio_dim: int = 130, slot_dim: int = 32,
-                 frontend_width: int = 192, attr_dim: int = 64, cond_dim: int = 256, dropout: float = 0.1):
+                 frontend_width: int = 192, attr_dim: int = 64, cond_dim: int = 256, dropout: float = 0.1,
+                 n_mappers: int = 0):
         super().__init__()
         masks = torch.tensor([0] + list(patterns), dtype=torch.long)
         bits = ((masks[:, None] >> torch.arange(24)) & 1).bool()
@@ -45,6 +46,12 @@ class RhythmModel(nn.Module):
         self.valid_in = nn.Linear(24, d)
         self.cond_scalars = nn.ModuleDict({k: FourierScalar(cond_dim) for k in ("stars", "ar", "od", "cs", "hp", "bpm")})
         self.era_embed = nn.Embedding(10, cond_dim)                           # 9 buckets + null
+        # Mapper style (0 = unknown/none). Zero-initialised, so a model fine-tuned from a checkpoint without it
+        # starts out exactly as that checkpoint.
+        self.n_mappers = n_mappers
+        if n_mappers:
+            self.mapper_embed = nn.Embedding(n_mappers + 1, cond_dim)
+            nn.init.zeros_(self.mapper_embed.weight)
         self.backbone = Backbone(d, depth, heads, cond_dim, dropout, rope_base=1000.0)
         self.out_pattern = nn.Linear(d, self.P)
         self.out_attr = nn.Linear(d, K * sum(self.sizes.values()))
@@ -72,7 +79,14 @@ class RhythmModel(nn.Module):
         era = batch["era"].clamp(0, 8)
         if "era" in keep:
             era = torch.where(keep["era"], era, torch.full_like(era, 9))
-        return c + self.era_embed(era)
+        c = c + self.era_embed(era)
+        if self.n_mappers:
+            mapper = batch.get("mapper")
+            mapper = torch.zeros_like(era) if mapper is None else mapper.clamp(0, self.n_mappers)
+            if "mapper" in keep:
+                mapper = torch.where(keep["mapper"], mapper, torch.zeros_like(mapper))
+            c = c + self.mapper_embed(mapper)
+        return c
 
     def forward(self, state, audio_emb, audio_keep, cond, batch, bim_keep=None):
         """state: pattern [B,L], attrs [B,L,K,5], sv [B,L] (ids incl. NA/MASK)."""

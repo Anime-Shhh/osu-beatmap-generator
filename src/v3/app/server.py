@@ -24,8 +24,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from src.v3.app.engine import (DEFAULT_PRESETS, MAX_LEVELS, NAME_MAX, PRESETS, STAR_MAX, STAR_MIN, Engine,
-                               map_preview, parse_levels, prepare_background, title_artist)
+from src.v3.app.engine import (DEFAULT_PRESETS, ERAS, MAX_LEVELS, NAME_MAX, NUMERIC, PRESETS, SLIDERS, STAR_MAX,
+                               STAR_MIN, Engine, map_preview, parse_levels, parse_options, prepare_background,
+                               title_artist)
 from src.v3.app import update as U
 from src.v3.app.pack import PACK_VERSION
 from src.v3.app.version import APP_VERSION
@@ -50,6 +51,7 @@ class GenerateRequest(BaseModel):
     quality: str = "best"
     seed: int | None = None
     background: str | None = None
+    options: dict[str, str | float | None] = Field(default_factory=dict)
 
 
 @dataclass
@@ -155,7 +157,7 @@ def create_app(engine: Engine, out_dir: Path, port: int, check_updates: bool = F
                     raise ValueError("The background image is gone; add it again")
                 res = engine.generate(files[0], out_dir, title=r.title, artist=r.artist, creator=r.creator,
                                       levels=[(lv.name, lv.stars) for lv in r.levels], quality=r.quality,
-                                      seed=r.seed, background=bg, progress=progress)
+                                      seed=r.seed, background=bg, options=r.options, progress=progress)
                 job.osz, job.folder = res.osz, res.job
                 job.files = [row["file"] for row in res.rows]
                 if res.osz is None:
@@ -216,7 +218,9 @@ def create_app(engine: Engine, out_dir: Path, port: int, check_updates: bool = F
                 "app_version": APP_VERSION,
                 "presets": [{"name": n, "stars": s, "on": n in DEFAULT_PRESETS} for n, s in PRESETS],
                 "star_min": STAR_MIN, "star_max": STAR_MAX, "max_levels": MAX_LEVELS, "name_max": NAME_MAX,
-                "can_open": True, "platform": sys.platform}
+                "can_open": True, "platform": sys.platform,
+                "options": {"numeric": {k: {"label": l, "min": lo, "max": hi} for k, (l, lo, hi) in NUMERIC.items()},
+                            "eras": ERAS, "sliders": list(SLIDERS)}}
 
     @app.get("/api/update")
     def update_status():
@@ -265,6 +269,7 @@ def create_app(engine: Engine, out_dir: Path, port: int, check_updates: bool = F
     def generate(req: GenerateRequest):
         try:
             parse_levels([(lv.name, lv.stars) for lv in req.levels])
+            parse_options(req.options)
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
         if req.quality not in ("best", "fast"):
