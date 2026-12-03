@@ -22,7 +22,7 @@ times slower.
 1. Download this repository: green **Code** button → **Download ZIP**, then extract it to a folder (for example
    `C:\osu-gen`). Keep the folder where it is after installing; the app lives there.
 2. Double-click **`start.bat`**. The first run installs Python, PyTorch and the app into that folder and downloads
-   the model: about 3.5 GB to download and 7 GB of disk with an NVIDIA GPU (about 1 GB and 2 GB without one). If
+   the model: about 3.5 GB to download (roughly 10 minutes) and 10 GB of disk with an NVIDIA GPU (about 1 GB and 2 GB without one). If
    Windows shows "Windows protected your PC", click **More info → Run anyway**. It also adds an **osu-gen**
    shortcut to your desktop and Start menu; use that from now on.
 3. A page opens in your browser. Drop in a song (mp3, ogg, wav, flac, m4a), check the title and artist, pick the

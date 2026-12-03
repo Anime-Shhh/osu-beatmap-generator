@@ -53,6 +53,7 @@ call :torch_check
 if not errorlevel 1 goto torch_install
 set /a TRIES+=1
 if %TRIES% gtr 40 goto fail
+if %TRIES% gtr 1 echo.
 if %TRIES% gtr 1 echo Connection dropped; resuming the download (attempt %TRIES%)...
 curl.exe -L --fail --connect-timeout 20 --speed-limit 51200 --speed-time 30 -C - -o "%WHEELS%\%TORCH_FILE%.part" "%TORCH_URL%"
 goto torch_dl
