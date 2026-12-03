@@ -81,6 +81,18 @@ def verify(pack: Path) -> list[str]:
     return bad
 
 
+def prune_old(pack: Path) -> list[str]:
+    """After an update to a new model version, delete the other packs in models/ (each is ~470 MB)."""
+    removed = []
+    if pack.parent != DEFAULT_DIR.parent:
+        return removed
+    for other in pack.parent.iterdir():
+        if other.is_dir() and other != pack and (other / "pack.json").exists():
+            shutil.rmtree(other, ignore_errors=True)
+            removed.append(other.name)
+    return removed
+
+
 def ensure(pack: Path = DEFAULT_DIR, repo: str = PACK_REPO, revision: str = PACK_REVISION, log=print) -> Path:
     """Return a verified pack directory, downloading it from Hugging Face first if needed."""
     stamp = pack / ".verified"
@@ -103,6 +115,8 @@ def ensure(pack: Path = DEFAULT_DIR, repo: str = PACK_REPO, revision: str = PACK
         raise RuntimeError(f"Downloaded model files failed their checksum: {', '.join(bad)}. Delete {pack} and retry.")
     stamp.touch()
     log("Model downloaded and verified.")
+    for name in prune_old(pack):
+        log(f"Removed the previous model ({name}).")
     return pack
 
 

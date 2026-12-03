@@ -17,11 +17,24 @@
     <span class="brand-mark" id="beat" aria-hidden="true"></span>
     <div class="brand-text">
       <b>osu-gen</b>
-      <small>beatmap generator for osu!standard · <span id="version">v3 beta</span></small>
+      <small>beatmap generator for osu!standard · <span id="version">beta</span></small>
     </div>
   </div>
   <div class="chip" id="device" title="Where the maps are generated">starting…</div>
 </header>
+
+<aside class="update" id="update" hidden aria-live="polite">
+  <span class="update-dot" aria-hidden="true"></span>
+  <div class="update-text">
+    <b id="update-title"></b>
+    <span id="update-sub"></span>
+    <details id="update-notes-box" hidden><summary>What's new</summary><div class="update-notes" id="update-notes"></div></details>
+  </div>
+  <div class="update-actions">
+    <button class="link" id="update-later" type="button">Later</button>
+    <button class="ghost" id="update-go" type="button">Update</button>
+  </div>
+</aside>
 
 <main id="app">
   <!-- 1. Setup -->

@@ -59,6 +59,26 @@ body.previewing .veil { opacity: .25; }
 body.previewing .backdrop.image { filter: blur(0) brightness(.22); transform: none; }
 body.previewing main, body.previewing .foot { opacity: 0; pointer-events: none; transform: translateY(12px); }
 
+/* ---------- update banner ---------- */
+.update {
+  position: relative; z-index: 2; display: flex; align-items: center; gap: 14px;
+  width: min(1120px, calc(100% - 32px)); margin: 0 auto 8px; padding: 12px 16px;
+  border-radius: var(--radius); background: var(--panel); border: 1px solid rgba(99, 216, 255, .28);
+  box-shadow: 0 12px 34px -18px rgba(99, 216, 255, .55); backdrop-filter: blur(10px);
+}
+.update[hidden] { display: none; }
+.update-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; align-self: flex-start; margin-top: 6px; background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+.update.busy .update-dot { animation: blink 1s ease-in-out infinite; }
+.update.bad { border-color: rgba(255, 122, 138, .35); }
+.update.bad .update-dot { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
+.update-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.update-text b { font: 800 italic 16px/1.2 var(--display); }
+.update-text span { color: var(--ink-dim); font-size: 13.5px; }
+.update-text summary { color: var(--cyan); font-size: 13px; font-weight: 600; cursor: pointer; width: max-content; }
+.update-notes { margin-top: 6px; max-height: 180px; overflow: auto; white-space: pre-wrap; font-size: 13px; color: var(--ink-dim); }
+.update-actions { display: flex; align-items: center; gap: 14px; flex: none; }
+@media (max-width: 600px) { .update { flex-wrap: wrap; } .update-actions { width: 100%; justify-content: flex-end; } }
+
 /* ---------- header ---------- */
 .top {
   position: relative; z-index: 2;

@@ -13,18 +13,29 @@ to within 0.06★ on average (two human charts for the same song differ by 0.28�
 
 > Output is a **draft for human review**. osu!'s Ranking Criteria prohibit generated hit objects and timing in Ranked maps.
 
-## Make a beatmap (Windows, beta)
+## Make a beatmap
+
+Two ways to run it, both free:
+
+- **In your browser, nothing to install:** [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Anime-Shhh/osu-gen/blob/main/notebooks/osu-gen-colab.ipynb)
+  It runs on Google's free GPU, so it works on any computer (Mac, AMD, laptops). Click **Runtime → Run all**,
+  upload a song, and the `.osz` downloads. You need a Google account. Setup takes about 2 minutes per session.
+- **The Windows app:** faster after the first install, private (songs never leave your PC), one-click import into
+  osu!, and it updates itself. Instructions below.
+
+### Windows app (beta)
 
 You need Windows 10 or 11 (64-bit). With an NVIDIA graphics card (GTX 16-series, RTX 20-series or newer, 4 GB or
 more) a difficulty takes about a minute; without one, or with an older card, the app runs on the CPU, several
 times slower.
 
-1. Download this repository: green **Code** button → **Download ZIP**, then extract it to a folder (for example
-   `C:\osu-gen`). Keep the folder where it is after installing; the app lives there.
+1. Download `osu-gen-<version>.zip` from the [latest release](https://github.com/Anime-Shhh/osu-gen/releases/latest)
+   and extract it to a folder (for example `C:\osu-gen`). Keep the folder where it is after installing; the app
+   lives there.
 2. Double-click **`start.bat`**. The first run installs Python, PyTorch and the app into that folder and downloads
-   the model: about 3.5 GB to download (roughly 10 minutes) and 10 GB of disk with an NVIDIA GPU (about 1 GB and 2 GB without one). If
-   Windows shows "Windows protected your PC", click **More info → Run anyway**. It also adds an **osu-gen**
-   shortcut to your desktop and Start menu; use that from now on.
+   the model: about 3.5 GB to download (roughly 10 minutes) and 10 GB of disk with an NVIDIA GPU (about 1 GB and
+   2 GB without one). If Windows shows "Windows protected your PC", click **More info → Run anyway**. It also adds
+   an **osu-gen** shortcut to your desktop and Start menu; use that from now on.
 3. A page opens in your browser. Drop in a song (mp3, ogg, wav, flac, m4a), check the title and artist, pick the
    difficulties and click **Generate**.
 4. Click **Open in osu!**, or double-click the `.osz` in the `output` folder, to import the map.
@@ -32,12 +43,19 @@ times slower.
 Later runs start in seconds. Everything runs on your computer; songs are never uploaded. To uninstall, delete the
 folder and the two osu-gen shortcuts.
 
+- **Updates:** when a new release is out, the app shows a banner. Click **Update**: it downloads the new version
+  (about 1 MB of code), restarts, and keeps your maps, settings, Python and model. If a release brings new model
+  weights, they download once (about 470 MB). If an update ever misbehaves, you can go back to the previous
+  version: run `.venv\Scripts\python -m src.v3.app.update apply --rollback` in the folder. The check
+  is one anonymous request to GitHub at startup; set `OSU_GEN_NO_UPDATE_CHECK=1` to turn it off.
 - **Options:** besides the presets you can add your own difficulties (any name, 1.0 to 8.0★), set the mapper name,
   add a background image, and preview each difficulty in the browser before importing it.
 - **Command line:** `start.bat generate "song.mp3" --difficulties Hard Insane Expert`. Presets are Easy, Normal,
   Hard, Insane, Expert and Expert+; add `--stars 5.2` for any other rating, `--creator NAME` and
   `--background image.jpg` for the map's details.
 - **Linux / macOS:** `./start.sh` does the same (macOS runs on the CPU).
+- **Problems or feedback:** [open an issue](https://github.com/Anime-Shhh/osu-gen/issues/new/choose). There are forms
+  for bugs and for map quality.
 - **Model weights** are downloaded from [Hugging Face](https://huggingface.co/anime-shh/osu-beatmap-generator-v3)
   under CC BY-NC 4.0: free to use with credit, not for sale.
 

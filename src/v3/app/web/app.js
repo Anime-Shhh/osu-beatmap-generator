@@ -386,12 +386,96 @@ addEventListener("keydown", (e) => {
   if (e.key === " " && e.target === document.body) { e.preventDefault(); $("#play").click(); }
 });
 
+/* ---------- updates ---------- */
+function renderUpdate(u) {
+  const box = $("#update"), go = $("#update-go"), later = $("#update-later");
+  const v = u.latest && u.latest.version;
+  box.classList.toggle("busy", u.state === "downloading");
+  box.classList.toggle("bad", u.state === "error");
+  later.hidden = u.state !== "available" && u.state !== "error";
+  go.disabled = false;
+  go.hidden = false;
+  if (u.state === "available") {
+    if (recall("update-later") === v) { box.hidden = true; return; }
+    $("#update-title").textContent = `osu-gen ${v} is available`;
+    $("#update-sub").textContent = `You have ${u.current}. It takes a few seconds; your maps and settings stay.`;
+    go.textContent = "Update";
+  } else if (u.state === "downloading") {
+    $("#update-title").textContent = `Downloading osu-gen ${v}…`;
+    $("#update-sub").textContent = `${Math.round(u.progress * 100)}%`;
+    go.textContent = "Update"; go.disabled = true;
+  } else if (u.state === "ready") {
+    $("#update-title").textContent = `osu-gen ${v} is ready to install`;
+    $("#update-sub").textContent = u.can_restart ? "osu-gen restarts and this page reconnects by itself."
+      : "Close osu-gen and start it again to finish the update.";
+    go.textContent = "Restart now"; go.hidden = !u.can_restart;
+  } else if (u.state === "error") {
+    $("#update-title").textContent = "The update didn't work";
+    $("#update-sub").textContent = u.error;
+    go.textContent = "Try again";
+  } else { box.hidden = true; return; }
+  const notes = (u.latest && u.latest.notes) || "";
+  $("#update-notes").textContent = notes;
+  $("#update-notes-box").hidden = !notes;
+  box.hidden = false;
+}
+async function watchUpdates() {
+  let u;
+  try { u = await api("/api/update"); } catch { return; }
+  state.update = u;
+  renderUpdate(u);
+  if (u.state === "checking" || u.state === "downloading") setTimeout(watchUpdates, u.state === "checking" ? 1500 : 500);
+}
+$("#update-later").addEventListener("click", () => {
+  if (state.update && state.update.latest) store("update-later", state.update.latest.version);
+  $("#update").hidden = true;
+});
+$("#update-go").addEventListener("click", async () => {
+  const u = state.update;
+  if (!u) return;
+  try {
+    if (u.state === "ready") {
+      await api("/api/update/restart", { method: "POST" });
+      restarting();
+    } else {
+      state.update = await api("/api/update/download", { method: "POST" });
+      renderUpdate(state.update);
+      watchUpdates();
+    }
+  } catch (err) { toast(err.message); }
+});
+function restarting() {
+  const box = $("#update"), started = Date.now();
+  box.classList.add("busy");
+  $("#update-title").textContent = "Restarting osu-gen…";
+  $("#update-sub").textContent = "A new osu-gen window opens; this page reconnects by itself.";
+  $("#update-go").hidden = true; $("#update-later").hidden = true; $("#update-notes-box").hidden = true;
+  const tick = async () => {
+    try {
+      const info = await (await fetch("/api/info", { cache: "no-store" })).json();
+      if (info.app_version && info.app_version !== state.appVersion) { location.reload(); return; }
+    } catch { /* not back yet */ }
+    const waited = Date.now() - started;
+    if (waited > 600000) {
+      $("#update-title").textContent = "osu-gen didn't come back";
+      $("#update-sub").textContent = "Start it again from the osu-gen shortcut on your desktop.";
+      box.classList.remove("busy"); box.classList.add("bad");
+      return;
+    }
+    if (waited > 45000) $("#update-sub").textContent = "Still restarting: the new version is installing what it needs. Check the osu-gen window.";
+    setTimeout(tick, 1000);
+  };
+  setTimeout(tick, 2000);
+}
+
 /* ---------- start ---------- */
 (async function init() {
   try {
     const info = await api("/api/info");
     state.info = info;
-    $("#version").textContent = info.version.replace(/^v3-beta-(\d+)$/, "v3 beta $1");
+    $("#version").textContent = `v${info.app_version}`;
+    state.appVersion = info.app_version;
+    watchUpdates();
     const chip = $("#device");
     chip.textContent = info.gpu ? info.device.replace(/^GPU: (NVIDIA )?(GeForce )?/, "GPU · ") : `${info.device} · slower`;
     chip.classList.add(info.gpu ? "gpu" : "cpu");

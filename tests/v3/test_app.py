@@ -181,6 +181,14 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((info["star_min"], info["star_max"], info["max_levels"]), (1.0, 8.0, 8))
         self.assertEqual([p["name"] for p in info["presets"]][:2], ["Easy", "Normal"])
 
+    def test_update_endpoints_when_checking_is_off(self):
+        from src.v3.app.version import APP_VERSION
+        u = self.c.get("/api/update").json()
+        self.assertEqual((u["state"], u["current"]), ("off", APP_VERSION))
+        self.assertEqual(self.c.get("/api/info").json()["app_version"], APP_VERSION)
+        self.assertEqual(self.c.post("/api/update/restart", headers=self.h).status_code, 409)
+        self.assertEqual(self.c.post("/api/update/download", headers=self.h).json()["state"], "off")
+
     def test_other_hosts_and_headerless_posts_are_refused(self):
         from fastapi.testclient import TestClient
         self.assertEqual(TestClient(self.c.app, base_url="http://evil.example").get("/api/info").status_code, 403)

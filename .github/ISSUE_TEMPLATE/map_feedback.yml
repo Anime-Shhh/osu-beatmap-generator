@@ -1,0 +1,53 @@
+name: Map feedback
+description: The app worked, but a generated map plays wrong or could be better.
+title: "[Map] "
+labels: ["map quality"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Map feedback is the most useful thing you can send. It shows where the model needs work.
+        Attaching the generated .osz is the best way to show me (zip it first if GitHub won't take .osz).
+  - type: input
+    id: version
+    attributes:
+      label: osu-gen version
+      placeholder: v3.0.0-beta.1
+    validations:
+      required: true
+  - type: input
+    id: song
+    attributes:
+      label: Song
+      description: Artist - title, and the genre or BPM if you know it.
+    validations:
+      required: true
+  - type: input
+    id: difficulty
+    attributes:
+      label: Difficulty
+      description: Target star rating, and what osu! shows for the map.
+      placeholder: asked 4.6★, osu! shows 4.9★
+  - type: checkboxes
+    id: problems
+    attributes:
+      label: What feels off?
+      options:
+        - label: Timing / offset is wrong (notes off the beat, wrong BPM)
+        - label: Rhythm doesn't follow the music
+        - label: Too hard or too easy for the star rating
+        - label: Bad placement (overlaps, awkward jumps, cramped)
+        - label: Weird sliders
+        - label: Too repetitive or boring
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Timestamps help a lot, e.g. "0:42–0:55, the stream comes in too early".
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: The map
+      description: Drag the .osz (or a zip of it) here. Optional, but it really helps.

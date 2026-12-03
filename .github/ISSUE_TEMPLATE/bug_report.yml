@@ -1,0 +1,70 @@
+name: Bug report
+description: Something broke, crashed, or got stuck (installing, generating, importing).
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing osu-gen! The details below let me reproduce the problem. Please don't paste anything private.
+  - type: input
+    id: version
+    attributes:
+      label: osu-gen version
+      description: Shown under the osu-gen name at the top of the app, e.g. v3.0.0-beta.1. In Colab, it's printed by cell ①.
+      placeholder: v3.0.0-beta.1
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How are you running it?
+      options:
+        - Windows app (start.bat / desktop shortcut)
+        - Google Colab notebook
+        - macOS / Linux (start.sh)
+        - Command line (start.bat generate ...)
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where did it go wrong?
+      options:
+        - First-time install
+        - Starting the app
+        - Uploading the song or background
+        - Generating a map
+        - Preview in the browser
+        - Importing into osu!
+        - Updating
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Console output
+      description: |
+        Windows: copy the text from the black osu-gen window (select it and press Enter to copy). Colab: copy the cell's output.
+        It's pasted as plain text automatically.
+      render: shell
+  - type: input
+    id: pc
+    attributes:
+      label: Computer
+      description: Graphics card (or "no GPU"), and Windows version or the device you ran Colab on.
+      placeholder: RTX 3060 6 GB, Windows 11
+  - type: input
+    id: song
+    attributes:
+      label: Song details (if it happened while generating)
+      description: Length, file type, and difficulties or star ratings you picked. Please don't attach the song itself.
+      placeholder: 3:45 mp3, Hard + Insane + 5.8★ custom
