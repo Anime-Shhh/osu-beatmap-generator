@@ -7,6 +7,7 @@ UV_VERSION=0.13.9
 TORCH_VERSION=2.10.0
 export UV_PYTHON_INSTALL_DIR="$PWD/tools/python" UV_CACHE_DIR="$PWD/tools/cache"
 export PYTHONUNBUFFERED=1
+export UV_HTTP_TIMEOUT=60 UV_HTTP_RETRIES=5   # a stalled connection fails and retries instead of hanging
 if [ ! -f .venv/installed.ok ]; then
   echo "First run: installing Python, PyTorch and the app into this folder. This takes a few minutes."
   if [ ! -x tools/uv ]; then
